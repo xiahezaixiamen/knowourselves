@@ -4,9 +4,18 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.4.8';
+export const APP_VERSION = '0.4.9';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.4.9',
+    date: '2026-12-07',
+    items: [
+      '神经网络画布升级为可扩展的宽敞世界坐标系，解除单屏挤压限制；首次加载与「复位」自动计算包围盒并居中适配全景视角（支持 0.28x–3.0x 自由缩放）',
+      '新增多圈层放射延展 + 轻量级力导向碰撞松弛算法：突触增多时自动向外生长出多层星云分支并彼此避让、远离其他大节点，彻底消除密集拥挤',
+      '升级为有机贝塞尔树突曲线与外向放射标签（放大时柔和渐显周边突触标签），并支持直接拖拽单个外围突触自由调整延展位置'
+    ]
+  },
   {
     version: '0.4.8',
     date: '2026-12-07',
