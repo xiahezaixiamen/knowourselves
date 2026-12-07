@@ -4,9 +4,16 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.2.4';
+export const APP_VERSION = '0.2.5';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.2.5',
+    date: '2026-12-07',
+    items: [
+      '底部极简收拢：将缩放复位、导出备份与导入恢复全部收纳至底部控制栏右侧的折叠工具菜单中，页面仅保留一条悬浮栏，画布更干净通透'
+    ]
+  },
   {
     version: '0.2.4',
     date: '2026-12-07',

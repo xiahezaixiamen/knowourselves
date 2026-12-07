@@ -1,6 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import type { CoreLink, CoreNode, SceneId } from '../types';
+
+export interface NeuralCanvasHandle {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetCamera: () => void;
+}
 
 interface Props {
   nodes: CoreNode[];
@@ -8,6 +13,7 @@ interface Props {
   activeScene: SceneId;
   selectedId: string;
   onSelectNode: (id: string) => void;
+  onZoomChange?: (percent: number) => void;
 }
 
 interface SimCoreNode extends CoreNode {
@@ -46,14 +52,17 @@ interface Pulse {
 const MIN_SCALE = 0.45;
 const MAX_SCALE = 2.6;
 
-export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNode }: Props) {
+export const NeuralCanvas = forwardRef<NeuralCanvasHandle, Props>(function NeuralCanvas(
+  { nodes, links, activeScene, selectedId, onSelectNode, onZoomChange },
+  ref
+) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [zoomPercent, setZoomPercent] = useState(100);
 
   const stateRef = useRef({
     activeScene,
     selectedId,
     onSelectNode,
+    onZoomChange,
     coreNodes: [] as SimCoreNode[],
     sourceNodes: [] as SimSourceNode[],
     pulses: [] as Pulse[],
@@ -71,6 +80,7 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
   stateRef.current.activeScene = activeScene;
   stateRef.current.selectedId = selectedId;
   stateRef.current.onSelectNode = onSelectNode;
+  stateRef.current.onZoomChange = onZoomChange;
 
   const clampScale = (v: number) => Math.max(MIN_SCALE, Math.min(MAX_SCALE, v));
 
@@ -81,7 +91,7 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
     s.cam.x = cx - (cx - s.cam.x) * ratio;
     s.cam.y = cy - (cy - s.cam.y) * ratio;
     s.cam.scale = nextScale;
-    setZoomPercent(Math.round(nextScale * 100));
+    s.onZoomChange?.(Math.round(nextScale * 100));
   };
 
   const resetCamera = () => {
@@ -89,8 +99,14 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
     s.cam.x = 0;
     s.cam.y = 0;
     s.cam.scale = 1;
-    setZoomPercent(100);
+    s.onZoomChange?.(100);
   };
+
+  useImperativeHandle(ref, () => ({
+    zoomIn: () => zoomAt(1.2, stateRef.current.width / 2, stateRef.current.height / 2),
+    zoomOut: () => zoomAt(1 / 1.2, stateRef.current.width / 2, stateRef.current.height / 2),
+    resetCamera
+  }));
 
   // 重建图谱节点（保留已拖拽位置）
   useEffect(() => {
@@ -458,7 +474,7 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
         s.cam.x = midX - (s.pinchStart.midX - s.pinchStart.camX) * ratio;
         s.cam.y = midY - (s.pinchStart.midY - s.pinchStart.camY) * ratio;
         s.cam.scale = nextScale;
-        setZoomPercent(Math.round(nextScale * 100));
+        s.onZoomChange?.(Math.round(nextScale * 100));
         return;
       }
 
@@ -524,39 +540,5 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
     };
   }, [links]);
 
-  return (
-    <>
-      <canvas ref={canvasRef} className="w-full h-full" />
-
-      {/* 缩放与复位控制条（手机端位于场景切换条上方右侧，桌面端位于右下角） */}
-      <div className="fixed bottom-[max(74px,calc(env(safe-area-inset-bottom)+64px))] sm:bottom-4 right-3 sm:right-4 z-10 glass-panel px-1.5 py-1 rounded-xl border border-slate-700/60 flex items-center gap-1 text-xs text-slate-300">
-        <button
-          onClick={() => zoomAt(1 / 1.2, stateRef.current.width / 2, stateRef.current.height / 2)}
-          className="p-1.5 rounded-lg hover:bg-slate-800 hover:text-slate-100 active:scale-95 transition cursor-pointer"
-          aria-label="缩小画布"
-          title="缩小"
-        >
-          <ZoomOut className="w-3.5 h-3.5" />
-        </button>
-        <span className="font-mono text-[11px] min-w-[38px] text-center text-slate-400">{zoomPercent}%</span>
-        <button
-          onClick={() => zoomAt(1.2, stateRef.current.width / 2, stateRef.current.height / 2)}
-          className="p-1.5 rounded-lg hover:bg-slate-800 hover:text-slate-100 active:scale-95 transition cursor-pointer"
-          aria-label="放大画布"
-          title="放大"
-        >
-          <ZoomIn className="w-3.5 h-3.5" />
-        </button>
-        <div className="w-px h-3.5 bg-slate-700" />
-        <button
-          onClick={resetCamera}
-          className="p-1.5 rounded-lg hover:bg-slate-800 hover:text-sky-300 active:scale-95 transition cursor-pointer"
-          aria-label="复位视角"
-          title="复位视角"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-        </button>
-      </div>
-    </>
-  );
-}
+  return <canvas ref={canvasRef} className="w-full h-full" />;
+});

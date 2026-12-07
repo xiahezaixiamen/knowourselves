@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Upload, FolderSync, Sparkles, Info } from 'lucide-react';
+import {
+  Download,
+  Upload,
+  FolderSync,
+  Sparkles,
+  Info,
+  SlidersHorizontal,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw
+} from 'lucide-react';
 import type { BackupPayload, CoreLink, CoreNode, SceneId } from './types';
 import { APP_VERSION } from './data/changelog';
 import {
@@ -11,7 +21,7 @@ import {
   saveNode,
   supportsLocalFolderSync
 } from './db/storage';
-import { NeuralCanvas } from './components/NeuralCanvas';
+import { NeuralCanvas, type NeuralCanvasHandle } from './components/NeuralCanvas';
 import { DetailDrawer } from './components/DetailDrawer';
 import { CompileModal } from './components/CompileModal';
 import { AboutModal } from './components/AboutModal';
@@ -24,8 +34,11 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState<boolean>(() => window.innerWidth >= 640);
   const [compileOpen, setCompileOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [zoomPercent, setZoomPercent] = useState(100);
   const [boundFolder, setBoundFolder] = useState<string | null>(() => getBoundFolderName());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const canvasRef = useRef<NeuralCanvasHandle | null>(null);
 
   useEffect(() => {
     loadGraph().then(({ nodes: n, links: l }) => {
@@ -98,11 +111,13 @@ export default function App() {
   return (
     <div className="relative w-full h-full overflow-hidden select-none">
       <NeuralCanvas
+        ref={canvasRef}
         nodes={nodes}
         links={links}
         activeScene={activeScene}
         selectedId={selectedId}
         onSelectNode={handleSelectNode}
+        onZoomChange={setZoomPercent}
       />
 
       {/* 顶部极简透明栏（手机端预留足够顶部距离，避开 iOS 顶部边缘系统模糊区） */}
@@ -125,23 +140,6 @@ export default function App() {
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2">
-          {/* 桌面端场景切换放在右上角 */}
-          <div className="hidden sm:flex items-center gap-1 p-1 rounded-xl bg-slate-900/90 border border-slate-700/70 text-xs">
-            {scenes.map((sc) => (
-              <button
-                key={sc.id}
-                onClick={() => setActiveScene(sc.id)}
-                className={`px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer ${
-                  activeScene === sc.id
-                    ? 'bg-sky-500 text-slate-950'
-                    : 'text-slate-300 hover:text-slate-100 hover:bg-slate-800/70'
-                }`}
-              >
-                {sc.label}
-              </button>
-            ))}
-          </div>
-
           <button
             onClick={() => setCompileOpen(true)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-white text-xs font-medium active:scale-95 hover:opacity-90 transition cursor-pointer shrink-0 shadow-lg"
@@ -161,40 +159,119 @@ export default function App() {
         />
       )}
 
-      {/* 手机端底部场景切换条（大拇指顺手区） */}
-      <nav className="sm:hidden fixed bottom-[max(16px,calc(env(safe-area-inset-bottom)+8px))] left-3 right-3 z-10 glass-panel p-1 rounded-2xl border border-slate-700/70 flex items-center gap-1 text-xs shadow-xl">
-        {scenes.map((sc) => (
-          <button
-            key={sc.id}
-            onClick={() => setActiveScene(sc.id)}
-            className={`flex-1 py-2 rounded-xl font-medium transition cursor-pointer text-center ${
-              activeScene === sc.id
-                ? 'bg-sky-500 text-slate-950'
-                : 'text-slate-300 active:bg-slate-800/70'
-            }`}
-          >
-            {sc.label}
-          </button>
-        ))}
-      </nav>
+      {/* 点击空白处关闭工具浮层 */}
+      {toolsOpen && (
+        <div
+          className="fixed inset-0 z-10"
+          onClick={() => setToolsOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
-      {/* 左下角本地存储操作栏（手机端位于场景切换条上方左侧，桌面端位于左下角） */}
-      <footer className="fixed bottom-[max(74px,calc(env(safe-area-inset-bottom)+64px))] sm:bottom-4 left-3 sm:left-4 z-10 flex items-center gap-2 glass-panel px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-700/60 text-xs text-slate-300">
-        <button
-          onClick={handleExportJson}
-          className="inline-flex items-center gap-1 hover:text-sky-300 active:scale-95 transition cursor-pointer py-0.5"
-          title="导出本地 JSON 备份"
-        >
-          <Download className="w-3.5 h-3.5" /> 备份
-        </button>
-        <span className="text-slate-700">|</span>
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          className="inline-flex items-center gap-1 hover:text-sky-300 active:scale-95 transition cursor-pointer py-0.5"
-          title="导入本地 JSON 备份"
-        >
-          <Upload className="w-3.5 h-3.5" /> 导入
-        </button>
+      {/* 底部唯一极简控制坞：场景切换 + 折叠工具面板（缩放 / 备份 / 导入） */}
+      <div className="fixed bottom-[max(16px,calc(env(safe-area-inset-bottom)+8px))] left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:bottom-5 z-20">
+        {toolsOpen && (
+          <div className="absolute bottom-[calc(100%+10px)] right-0 w-64 glass-panel rounded-2xl border border-slate-700/70 p-3 shadow-2xl space-y-3 text-xs text-slate-200">
+            {/* 画布视图缩放 */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] text-slate-400 px-0.5">画布视角</div>
+              <div className="flex items-center justify-between gap-1 bg-slate-900/70 border border-slate-800 rounded-xl p-1">
+                <button
+                  onClick={() => canvasRef.current?.zoomOut()}
+                  className="p-1.5 rounded-lg hover:bg-slate-800 active:scale-95 transition cursor-pointer"
+                  aria-label="缩小画布"
+                  title="缩小"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <span className="font-mono text-[11px] text-slate-300">{zoomPercent}%</span>
+                <button
+                  onClick={() => canvasRef.current?.zoomIn()}
+                  className="p-1.5 rounded-lg hover:bg-slate-800 active:scale-95 transition cursor-pointer"
+                  aria-label="放大画布"
+                  title="放大"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <div className="w-px h-4 bg-slate-700/80" />
+                <button
+                  onClick={() => canvasRef.current?.resetCamera()}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-slate-800 text-sky-300 active:scale-95 transition cursor-pointer"
+                  title="复位视角"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> 复位
+                </button>
+              </div>
+            </div>
+
+            {/* 本地数据管理 */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] text-slate-400 px-0.5">本地数据</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  onClick={() => {
+                    setToolsOpen(false);
+                    handleExportJson();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-900/70 border border-slate-800 hover:border-sky-500/50 hover:text-sky-300 active:scale-95 transition cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" /> 导出备份
+                </button>
+                <button
+                  onClick={() => {
+                    setToolsOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-900/70 border border-slate-800 hover:border-sky-500/50 hover:text-sky-300 active:scale-95 transition cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" /> 导入恢复
+                </button>
+              </div>
+              {supportsLocalFolderSync() && (
+                <button
+                  onClick={() => {
+                    setToolsOpen(false);
+                    handleBindFolder();
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-900/70 border border-slate-800 hover:border-emerald-500/50 hover:text-emerald-300 active:scale-95 transition cursor-pointer"
+                >
+                  <FolderSync className="w-3.5 h-3.5" />
+                  {boundFolder ? `已同步: ${boundFolder}` : '绑定本地目录'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <nav className="glass-panel p-1 rounded-2xl border border-slate-700/70 flex items-center gap-1 text-xs shadow-xl sm:min-w-[340px]">
+          {scenes.map((sc) => (
+            <button
+              key={sc.id}
+              onClick={() => setActiveScene(sc.id)}
+              className={`flex-1 py-2 px-2.5 rounded-xl font-medium transition cursor-pointer text-center whitespace-nowrap ${
+                activeScene === sc.id
+                  ? 'bg-sky-500 text-slate-950'
+                  : 'text-slate-300 hover:text-slate-100 active:bg-slate-800/70'
+              }`}
+            >
+              {sc.label}
+            </button>
+          ))}
+          <div className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
+          <button
+            onClick={() => setToolsOpen((prev) => !prev)}
+            className={`p-2 rounded-xl transition cursor-pointer shrink-0 ${
+              toolsOpen
+                ? 'bg-slate-800 text-sky-300'
+                : 'text-slate-300 hover:text-slate-100 hover:bg-slate-800/70 active:scale-95'
+            }`}
+            aria-label="更多工具"
+            title="画布缩放与数据备份"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+        </nav>
+
         <input
           ref={fileInputRef}
           type="file"
@@ -202,20 +279,7 @@ export default function App() {
           onChange={handleImportJson}
           className="hidden"
         />
-        {supportsLocalFolderSync() && (
-          <>
-            <span className="hidden sm:inline text-slate-700">|</span>
-            <button
-              onClick={handleBindFolder}
-              className="hidden sm:inline-flex items-center gap-1 hover:text-emerald-300 transition cursor-pointer py-0.5"
-              title="绑定本地硬盘文件夹自动落盘"
-            >
-              <FolderSync className="w-3.5 h-3.5" />
-              {boundFolder ? `已同步: ${boundFolder}` : '绑定本地目录'}
-            </button>
-          </>
-        )}
-      </footer>
+      </div>
 
       <CompileModal
         open={compileOpen}
