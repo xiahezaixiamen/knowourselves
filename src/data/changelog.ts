@@ -4,9 +4,17 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.2.5';
+export const APP_VERSION = '0.3.0';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.3.0',
+    date: '2026-12-07',
+    items: [
+      '新增「iPhone 健康同步（近 90 天）」：支持在手机端一键拉起 iOS 快捷指令读取步数、睡眠、静息心率、体重与锻炼数据',
+      '支持快捷指令 URL Hash 回传、剪贴板一键读取与多格式文本/JSON 本地解析，自动提炼健康基线并沉淀至「作息与生活习惯」节点'
+    ]
+  },
   {
     version: '0.2.5',
     date: '2026-12-07',

@@ -8,7 +8,8 @@ import {
   SlidersHorizontal,
   ZoomIn,
   ZoomOut,
-  RotateCcw
+  RotateCcw,
+  HeartPulse
 } from 'lucide-react';
 import type { BackupPayload, CoreLink, CoreNode, SceneId } from './types';
 import { APP_VERSION } from './data/changelog';
@@ -25,6 +26,8 @@ import { NeuralCanvas, type NeuralCanvasHandle } from './components/NeuralCanvas
 import { DetailDrawer } from './components/DetailDrawer';
 import { CompileModal } from './components/CompileModal';
 import { AboutModal } from './components/AboutModal';
+import { HealthSyncModal } from './components/HealthSyncModal';
+import type { HealthDigest } from './utils/healthSync';
 
 export default function App() {
   const [nodes, setNodes] = useState<CoreNode[]>([]);
@@ -35,6 +38,9 @@ export default function App() {
   const [compileOpen, setCompileOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
+  const [healthInitialRaw, setHealthInitialRaw] = useState('');
+  const [healthFromShortcut, setHealthFromShortcut] = useState(false);
   const [zoomPercent, setZoomPercent] = useState(100);
   const [boundFolder, setBoundFolder] = useState<string | null>(() => getBoundFolderName());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -50,6 +56,33 @@ export default function App() {
     });
   }, []);
 
+  // 监听来自 iPhone 快捷指令的 URL Hash 回调（#health-paste 或 #health=<JSON>）
+  useEffect(() => {
+    const handleHash = () => {
+      const hash = window.location.hash;
+      if (hash === '#health-paste') {
+        setHealthInitialRaw('');
+        setHealthFromShortcut(true);
+        setHealthOpen(true);
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      } else if (hash.startsWith('#health=')) {
+        try {
+          const decoded = decodeURIComponent(hash.slice('#health='.length));
+          setHealthInitialRaw(decoded);
+          setHealthFromShortcut(false);
+          setHealthOpen(true);
+        } catch {
+          // 忽略无效编码
+        } finally {
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+      }
+    };
+    handleHash();
+    window.addEventListener('hashchange', handleHash);
+    return () => window.removeEventListener('hashchange', handleHash);
+  }, []);
+
   const selectedNode = nodes.find((n) => n.id === selectedId) || nodes[0];
 
   const handleSelectNode = (id: string) => {
@@ -60,6 +93,38 @@ export default function App() {
   const handleUpdateNode = async (updated: CoreNode) => {
     setNodes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
     await saveNode(updated);
+  };
+
+  const handleApplyHealthDigest = async (digest: HealthDigest) => {
+    const target = nodes.find((n) => n.id === 'lifestyle') || nodes[0];
+    if (!target) return;
+
+    const today = new Date().toISOString().slice(0, 10);
+    const sourceId = `health-sync-${today}`;
+    const nextSource = {
+      id: sourceId,
+      type: 'Apple 健康',
+      title: `iPhone 健康近 ${digest.periodDays} 天同步`,
+      time: today,
+      raw: digest.rawReport
+    };
+
+    // 同一天同步自动覆盖同一条来源，避免重复堆积
+    const filteredSources = target.sources.filter((s) => s.id !== sourceId);
+    const baseSummary = target.summary.replace(/\n*iPhone 健康（近 \d+ 天）：.*$/s, '').trim();
+    const nextSummary = baseSummary ? `${baseSummary}\n\n${digest.summaryLine}` : digest.summaryLine;
+    const nextTags = target.tags.includes('Apple 健康') ? target.tags : [...target.tags, 'Apple 健康'];
+
+    const updated: CoreNode = {
+      ...target,
+      summary: nextSummary,
+      tags: nextTags,
+      sources: [nextSource, ...filteredSources]
+    };
+
+    await handleUpdateNode(updated);
+    setSelectedId(updated.id);
+    setDrawerOpen(true);
   };
 
   const handleExportJson = async () => {
@@ -204,6 +269,22 @@ export default function App() {
               </div>
             </div>
 
+            {/* 数据接入 */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] text-slate-400 px-0.5">数据接入</div>
+              <button
+                onClick={() => {
+                  setToolsOpen(false);
+                  setHealthFromShortcut(false);
+                  setHealthInitialRaw('');
+                  setHealthOpen(true);
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25 active:scale-95 transition cursor-pointer font-medium"
+              >
+                <HeartPulse className="w-3.5 h-3.5" /> iPhone 健康（近 90 天）
+              </button>
+            </div>
+
             {/* 本地数据管理 */}
             <div className="space-y-1.5">
               <div className="text-[11px] text-slate-400 px-0.5">本地数据</div>
@@ -289,6 +370,14 @@ export default function App() {
       />
 
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+
+      <HealthSyncModal
+        open={healthOpen}
+        initialRaw={healthInitialRaw}
+        autoHintFromShortcut={healthFromShortcut}
+        onClose={() => setHealthOpen(false)}
+        onApplyDigest={handleApplyHealthDigest}
+      />
     </div>
   );
 }
