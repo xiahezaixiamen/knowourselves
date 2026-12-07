@@ -4,9 +4,16 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '0.2.1';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.2.1',
+    date: '2026-12-07',
+    items: [
+      '「关于与更新」新增「检查更新」按钮：绕开旧缓存直连确认线上真实版本号，发现新版自动拉取并平滑刷新'
+    ]
+  },
   {
     version: '0.2.0',
     date: '2026-12-07',

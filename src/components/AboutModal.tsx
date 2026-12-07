@@ -1,4 +1,5 @@
-import { X, Sparkles } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { X, Sparkles, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
 import { APP_VERSION, CHANGELOG } from '../data/changelog';
 
 interface Props {
@@ -6,8 +7,89 @@ interface Props {
   onClose: () => void;
 }
 
+type UpdateState =
+  | { status: 'idle'; message?: string }
+  | { status: 'checking'; message: string }
+  | { status: 'updating'; message: string }
+  | { status: 'latest'; message: string }
+  | { status: 'error'; message: string };
+
+function compareSemver(a: string, b: string): number {
+  const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 export function AboutModal({ open, onClose }: Props) {
+  const [upd, setUpd] = useState<UpdateState>({ status: 'idle' });
+  const controllerHandlerRef = useRef<(() => void) | null>(null);
+
   if (!open) return null;
+
+  const handleCheckUpdate = async () => {
+    if (upd.status === 'checking' || upd.status === 'updating') return;
+
+    if (!('serviceWorker' in navigator)) {
+      setUpd({ status: 'error', message: '当前浏览器不支持离线缓存，直接刷新页面即可获取最新版。' });
+      return;
+    }
+
+    setUpd({ status: 'checking', message: '正在向服务器确认最新版本…' });
+    let reloading = false;
+
+    if (controllerHandlerRef.current) {
+      navigator.serviceWorker.removeEventListener('controllerchange', controllerHandlerRef.current);
+      controllerHandlerRef.current = null;
+    }
+
+    const onControllerChange = () => {
+      if (reloading) return;
+      reloading = true;
+      setUpd({ status: 'updating', message: '新版本已就绪，正在刷新…' });
+      setTimeout(() => window.location.reload(), 180);
+    };
+    controllerHandlerRef.current = onControllerChange;
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange, { once: true });
+
+    try {
+      const res = await fetch(`./?probe=${Date.now()}`, { cache: 'no-store' });
+      const html = await res.text();
+      const match = /name="app-version"\s+content="([^"]+)"/.exec(html);
+      const serverVer = match ? match[1].trim() : '';
+
+      if (serverVer && compareSemver(serverVer, APP_VERSION) <= 0) {
+        setUpd({ status: 'latest', message: `已是最新版本（v${APP_VERSION}）。` });
+        return;
+      }
+
+      setUpd({ status: 'updating', message: `发现新版本 v${serverVer || '?'}，正在拉取更新…` });
+
+      try {
+        const reg = await navigator.serviceWorker.register(`./sw.js?v=${serverVer || Date.now()}`, {
+          updateViaCache: 'none'
+        });
+        await reg.update();
+      } catch {
+        // 交由下方兜底提示
+      }
+
+      setTimeout(() => {
+        if (reloading) return;
+        setUpd({
+          status: 'error',
+          message: `服务器上已是 v${serverVer || '?'}，请关闭页面重新打开或手动刷新即可生效。`
+        });
+      }, 8000);
+    } catch {
+      setUpd({ status: 'error', message: '检查更新失败，请确认网络连接后再试。' });
+    }
+  };
+
+  const isBusy = upd.status === 'checking' || upd.status === 'updating';
 
   return (
     <div
@@ -26,16 +108,47 @@ export function AboutModal({ open, onClose }: Props) {
               v{APP_VERSION}
             </span>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
-            aria-label="关闭"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleCheckUpdate}
+              disabled={isBusy}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/30 text-xs font-medium hover:bg-sky-500/25 disabled:opacity-60 active:scale-95 transition cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+              {upd.status === 'checking' ? '检查中…' : upd.status === 'updating' ? '更新中…' : '检查更新'}
+            </button>
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
+              aria-label="关闭"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="p-4 overflow-y-auto space-y-4">
+          {upd.status !== 'idle' && upd.message && (
+            <div
+              className={`flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs border ${
+                upd.status === 'latest'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                  : upd.status === 'error'
+                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                  : 'bg-sky-500/10 border-sky-500/30 text-sky-300'
+              }`}
+            >
+              {upd.status === 'latest' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : upd.status === 'error' ? (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              ) : (
+                <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
+              )}
+              <span>{upd.message}</span>
+            </div>
+          )}
+
           <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 text-xs leading-relaxed text-slate-300 space-y-1">
             <div className="font-medium text-slate-100">KnowOurselves · 个人全息资料库与 AI 上下文编译器</div>
             <p className="text-slate-400">
