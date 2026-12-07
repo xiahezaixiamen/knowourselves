@@ -105,8 +105,8 @@ export default function App() {
         onSelectNode={handleSelectNode}
       />
 
-      {/* 顶部悬浮 HUD（手机端优先紧凑排布） */}
-      <header className="fixed top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pointer-events-none">
+      {/* 顶部悬浮 HUD（手机端优先紧凑排布，适配安全区） */}
+      <header className="fixed top-[max(12px,env(safe-area-inset-top))] left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pointer-events-none">
         {/* 第一行：品牌 + 版本号（关于更新） + 手机端编译按钮 */}
         <div className="flex items-center justify-between gap-2">
           <div className="glass-panel pointer-events-auto px-3 py-2 rounded-xl border border-slate-700/60 flex items-center gap-2.5 min-w-0">
@@ -178,8 +178,8 @@ export default function App() {
         />
       )}
 
-      {/* 左下角本地存储操作栏 */}
-      <footer className="fixed bottom-3.5 left-3 sm:left-4 z-10 flex items-center gap-2 glass-panel px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-700/60 text-xs text-slate-300">
+      {/* 左下角本地存储操作栏（适配底部安全区） */}
+      <footer className="fixed bottom-[max(18px,calc(env(safe-area-inset-bottom)+10px))] left-3 sm:left-4 z-10 flex items-center gap-2 glass-panel px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-700/60 text-xs text-slate-300">
         <button
           onClick={handleExportJson}
           className="inline-flex items-center gap-1 hover:text-sky-300 active:scale-95 transition cursor-pointer py-0.5"

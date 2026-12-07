@@ -101,13 +101,28 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
     const isMobile = w < 640;
     const usableW = isMobile ? w : w - 380;
 
+    // 手机竖屏专属均衡坐标（充分利用顶部栏下方到工具栏上方的空间）
+    const mobileSlots: Record<string, { x: number; y: number }> = {
+      identity: { x: 0.28, y: 0.25 },
+      'ai-pref': { x: 0.74, y: 0.27 },
+      project: { x: 0.50, y: 0.48 },
+      finance: { x: 0.24, y: 0.64 },
+      lifestyle: { x: 0.76, y: 0.66 },
+      recent: { x: 0.46, y: 0.81 }
+    };
+
     s.coreNodes = nodes.map((d, i) => {
       const prev = prevPositions.get(d.id);
+      const slot = mobileSlots[d.id];
       const defaultX = isMobile
-        ? Math.max(54, Math.min(w - 54, (d.rx - 0.15) / 0.42 * (w - 108) + 54))
+        ? slot
+          ? slot.x * w
+          : Math.max(64, Math.min(w - 64, ((i % 2 === 0 ? 0.28 : 0.72) * w)))
         : Math.max(80, Math.min(usableW - 60, d.rx * usableW + 30));
       const defaultY = isMobile
-        ? Math.max(135, Math.min(h - 110, d.ry * (h - 140) + 75))
+        ? slot
+          ? slot.y * h
+          : Math.max(150, Math.min(h - 110, (0.24 + (i / Math.max(1, nodes.length)) * 0.58) * h))
         : Math.max(110, Math.min(h - 70, d.ry * h));
       const baseX = prev ? prev.baseX : defaultX;
       const baseY = prev ? prev.baseY : defaultY;
@@ -123,11 +138,18 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
       };
     });
 
+    // 计算星图质心，让外围来源节点朝背离中心的方向自然发散，减少文字与连线重叠
+    const cx = s.coreNodes.reduce((sum, n) => sum + n.baseX, 0) / Math.max(1, s.coreNodes.length);
+    const cy = s.coreNodes.reduce((sum, n) => sum + n.baseY, 0) / Math.max(1, s.coreNodes.length);
+
     const sources: SimSourceNode[] = [];
     s.coreNodes.forEach((cn, ci) => {
+      const outward = Math.atan2(cn.baseY - cy, cn.baseX - cx);
+      const count = cn.sources.length;
       cn.sources.forEach((src, si) => {
-        const angle = ci * 1.1 + (si % 2 === 0 ? -2.2 : 2.3) + si * 0.85;
-        const dist = isMobile ? 60 + (si % 2) * 18 : 76 + (si % 2) * 24;
+        const spread = count === 1 ? 0 : (si - (count - 1) / 2) * 0.75;
+        const angle = outward + spread;
+        const dist = isMobile ? 54 + (si % 2) * 14 : 74 + (si % 2) * 20;
         sources.push({
           id: `${cn.id}__${src.id}`,
           type: src.type,
@@ -506,8 +528,8 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
     <>
       <canvas ref={canvasRef} className="w-full h-full" />
 
-      {/* 缩放与复位控制条（手机/电脑通用） */}
-      <div className="fixed bottom-3.5 right-3 sm:right-4 z-10 glass-panel px-1.5 py-1 rounded-xl border border-slate-700/60 flex items-center gap-1 text-xs text-slate-300">
+      {/* 缩放与复位控制条（手机/电脑通用，适配底部安全区） */}
+      <div className="fixed bottom-[max(18px,calc(env(safe-area-inset-bottom)+10px))] right-3 sm:right-4 z-10 glass-panel px-1.5 py-1 rounded-xl border border-slate-700/60 flex items-center gap-1 text-xs text-slate-300">
         <button
           onClick={() => zoomAt(1 / 1.2, stateRef.current.width / 2, stateRef.current.height / 2)}
           className="p-1.5 rounded-lg hover:bg-slate-800 hover:text-slate-100 active:scale-95 transition cursor-pointer"

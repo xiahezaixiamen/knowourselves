@@ -4,9 +4,18 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.2.1';
+export const APP_VERSION = '0.2.2';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.2.2',
+    date: '2026-12-07',
+    items: [
+      '优化手机竖屏星图排布：节点均匀铺满屏幕视觉中心，消除上方大片留白与中部拥挤',
+      '外围来源节点改为背离中心向外发散排布，减少来源文字与核心突触连线的重叠',
+      '适配 iPhone 全面屏顶部与底部安全区，底部工具栏与缩放条不再贴边'
+    ]
+  },
   {
     version: '0.2.1',
     date: '2026-12-07',
