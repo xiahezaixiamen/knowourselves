@@ -4,9 +4,18 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.4.2';
+export const APP_VERSION = '0.4.3';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.4.3',
+    date: '2026-12-07',
+    items: [
+      '健康压缩包解压与 XML 扫描迁入独立 Web Worker 后台线程：取消主线程阻塞与节流延迟，解析速度大幅提升',
+      '解析完成立即销毁 Worker 整块释放内存，彻底消除读完压缩包后触发 Safari 垃圾回收导致的页面卡顿',
+      '本地健康快照卡片新增精确占用体积显示（通常仅数 KB）'
+    ]
+  },
   {
     version: '0.4.2',
     date: '2026-12-07',

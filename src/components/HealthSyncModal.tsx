@@ -11,6 +11,7 @@ import {
 import type { HealthRawSnapshot } from '../types';
 import {
   analyzeHealthSnapshot,
+  formatSnapshotSizeKb,
   parseHealthExportFile,
   type ExportParseProgress,
   type HealthDigest
@@ -120,7 +121,7 @@ export function HealthSyncModal({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sky-200 font-medium">已保留近 90 天本地健康数据</span>
                 <span className="text-[11px] font-mono text-sky-300/80">
-                  {savedSnapshot.capturedAt.slice(0, 10)}
+                  {formatSnapshotSizeKb(savedSnapshot)} · {savedSnapshot.capturedAt.slice(0, 10)}
                 </span>
               </div>
               <div className="text-[11px] text-slate-300">
