@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Plus, Trash2, Check, Pencil, X } from 'lucide-react';
-import type { CoreNode, RawSource } from '../types';
+import { Trash2, Check, Pencil, X } from 'lucide-react';
+import type { CoreNode } from '../types';
 
 interface Props {
   node: CoreNode;
@@ -12,31 +12,12 @@ interface Props {
 export function DetailDrawer({ node, open, onClose, onUpdateNode }: Props) {
   const [editingSummary, setEditingSummary] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState(node.summary);
-  const [addingSource, setAddingSource] = useState(false);
-  const [srcType, setSrcType] = useState('随手速记');
-  const [srcTitle, setSrcTitle] = useState('');
-  const [srcRaw, setSrcRaw] = useState('');
 
   if (!open) return null;
 
   const handleSaveSummary = () => {
     onUpdateNode({ ...node, summary: summaryDraft.trim() || node.summary });
     setEditingSummary(false);
-  };
-
-  const handleAddSource = () => {
-    if (!srcRaw.trim()) return;
-    const next: RawSource = {
-      id: `s-${Date.now()}`,
-      type: srcType.trim() || '原始碎片',
-      title: srcTitle.trim() || '未命名片段',
-      time: new Date().toISOString().slice(0, 10),
-      raw: srcRaw.trim()
-    };
-    onUpdateNode({ ...node, sources: [next, ...node.sources] });
-    setSrcTitle('');
-    setSrcRaw('');
-    setAddingSource(false);
   };
 
   const handleDeleteSource = (sourceId: string) => {
@@ -121,57 +102,11 @@ export function DetailDrawer({ node, open, onClose, onUpdateNode }: Props) {
           </div>
         </div>
 
-        {/* 原始杂乱来源 */}
+        {/* 原始来源 */}
         <div className="space-y-2.5 pt-1 flex-1 pb-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-400">汇流到此节点的杂乱原始来源</span>
-            <button
-              onClick={() => setAddingSource((v) => !v)}
-              className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-sky-500/15 text-sky-300 hover:bg-sky-500/25 active:scale-95 transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" /> 注入碎片
-            </button>
+            <span className="text-xs font-medium text-slate-400">汇流到此节点的原始来源</span>
           </div>
-
-          {addingSource && (
-            <div className="p-3 rounded-xl border border-sky-500/40 bg-slate-900/90 space-y-2">
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  value={srcType}
-                  onChange={(e) => setSrcType(e.target.value)}
-                  placeholder="来源类型（如聊天/账单）"
-                  className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
-                />
-                <input
-                  value={srcTitle}
-                  onChange={(e) => setSrcTitle(e.target.value)}
-                  placeholder="标题 / 出处"
-                  className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
-                />
-              </div>
-              <textarea
-                value={srcRaw}
-                onChange={(e) => setSrcRaw(e.target.value)}
-                rows={3}
-                placeholder="粘贴杂乱的原始消息、聊天摘录、账单片段或灵感..."
-                className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  onClick={() => setAddingSource(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-slate-200 cursor-pointer"
-                >
-                  取消
-                </button>
-                <button
-                  onClick={handleAddSource}
-                  className="px-3.5 py-1.5 rounded-lg bg-sky-500 text-slate-950 text-xs font-medium hover:bg-sky-400 cursor-pointer"
-                >
-                  写入本地
-                </button>
-              </div>
-            </div>
-          )}
 
           <div className="space-y-2">
             {node.sources.map((s) => (

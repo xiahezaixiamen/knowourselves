@@ -1,10 +1,9 @@
 import { useRef, useState } from 'react';
 import {
-  Activity,
+  CheckCircle2,
   FileArchive,
   HeartPulse,
   RefreshCw,
-  Sparkles,
   Trash2,
   X
 } from 'lucide-react';
@@ -23,6 +22,7 @@ interface Props {
   onClose: () => void;
   onApplyDigest: (digest: HealthDigest, snapshot?: HealthRawSnapshot) => Promise<void>;
   onDeleteSnapshot: () => Promise<void>;
+  onViewTargetNode: () => void;
 }
 
 export function HealthSyncModal({
@@ -30,22 +30,17 @@ export function HealthSyncModal({
   savedSnapshot,
   onClose,
   onApplyDigest,
-  onDeleteSnapshot
+  onDeleteSnapshot,
+  onViewTargetNode
 }: Props) {
-  const [fileResult, setFileResult] = useState<{
-    digest: HealthDigest;
-    snapshot?: HealthRawSnapshot;
-  } | null>(null);
+  const [appliedDigest, setAppliedDigest] = useState<HealthDigest | null>(null);
   const [parsing, setParsing] = useState(false);
   const [progress, setProgress] = useState<ExportParseProgress | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const [confirmDeleteSnap, setConfirmDeleteSnap] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!open) return null;
-
-  const activeDigest = fileResult?.digest ?? null;
 
   const handleSelectExportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -53,13 +48,14 @@ export function HealthSyncModal({
     if (!file) return;
 
     setErrorMsg(null);
-    setFileResult(null);
+    setAppliedDigest(null);
     setParsing(true);
     setProgress({ percent: 0, scannedRecords: 0, stage: '准备读取文件...' });
 
     try {
       const result = await parseHealthExportFile(file, (p) => setProgress(p));
-      setFileResult(result);
+      await onApplyDigest(result.digest, result.snapshot);
+      setAppliedDigest(result.digest);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '解析失败，请确认选择的是 export.zip 或 export.xml');
       setProgress(null);
@@ -68,25 +64,13 @@ export function HealthSyncModal({
     }
   };
 
-  const handleReanalyzeSnapshot = () => {
-    if (!savedSnapshot) return;
+  const handleReanalyzeSnapshot = async () => {
+    if (!savedSnapshot || parsing) return;
     setErrorMsg(null);
     setProgress(null);
     const digest = analyzeHealthSnapshot(savedSnapshot);
-    setFileResult({ digest, snapshot: savedSnapshot });
-  };
-
-  const handleConfirmApply = async () => {
-    if (!activeDigest || saving) return;
-    setSaving(true);
-    try {
-      await onApplyDigest(activeDigest, fileResult?.snapshot);
-      setFileResult(null);
-      setProgress(null);
-      onClose();
-    } finally {
-      setSaving(false);
-    }
+    await onApplyDigest(digest, savedSnapshot);
+    setAppliedDigest(digest);
   };
 
   return (
@@ -115,7 +99,62 @@ export function HealthSyncModal({
 
         {/* 主体内容 */}
         <div className="p-5 overflow-y-auto space-y-4 text-xs">
-          {/* 已保留的 90 天原始数据快照（支持免重新导出，直接用最新算法重算） */}
+          {/* 自动写入成功反馈 + 结果摘要 */}
+          {appliedDigest && (
+            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/35 p-3.5 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-emerald-300 font-medium">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>已自动导入并更新到「作息与生活习惯」节点</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                {appliedDigest.steps && (
+                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80">
+                    <div className="text-slate-400">日均步数</div>
+                    <div className="text-slate-100 font-semibold mt-0.5">
+                      {Math.round(appliedDigest.steps.avg ?? 0)} 步
+                    </div>
+                  </div>
+                )}
+                {appliedDigest.sleepHours && (
+                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80">
+                    <div className="text-slate-400">平均睡眠</div>
+                    <div className="text-slate-100 font-semibold mt-0.5">{appliedDigest.sleepHours.avg} 小时</div>
+                  </div>
+                )}
+                {appliedDigest.restingHr && (
+                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80">
+                    <div className="text-slate-400">静息心率</div>
+                    <div className="text-slate-100 font-semibold mt-0.5">
+                      {Math.round(appliedDigest.restingHr.avg ?? 0)} bpm
+                    </div>
+                  </div>
+                )}
+                {appliedDigest.weightKg && (
+                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80">
+                    <div className="text-slate-400">最新体重</div>
+                    <div className="text-slate-100 font-semibold mt-0.5">{appliedDigest.weightKg.latest} kg</div>
+                  </div>
+                )}
+                {(appliedDigest.workoutCount ?? 0) > 0 && (
+                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80 col-span-2">
+                    <div className="text-slate-400">体能锻炼</div>
+                    <div className="text-slate-100 font-semibold mt-0.5">
+                      共 {appliedDigest.workoutCount} 次 · 累计 {Math.round(appliedDigest.workoutMinutes ?? 0)} 分钟
+                    </div>
+                  </div>
+                )}
+              </div>
+              {appliedDigest.insights && appliedDigest.insights.length > 0 && (
+                <div className="pt-2 border-t border-emerald-500/20 space-y-1 text-[11px] text-sky-200">
+                  {appliedDigest.insights.map((line, i) => (
+                    <div key={i}>• {line}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 已保留的 90 天原始数据快照（支持免重新导出，直接用最新算法重算并自动写入） */}
           {savedSnapshot && (
             <div className="rounded-xl bg-sky-500/10 border border-sky-500/30 p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -134,13 +173,13 @@ export function HealthSyncModal({
                   onClick={handleReanalyzeSnapshot}
                   className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-medium active:scale-95 transition cursor-pointer"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" /> 重新解析
+                  <RefreshCw className="w-3.5 h-3.5" /> 重新解析并更新
                 </button>
                 {confirmDeleteSnap ? (
                   <button
                     onClick={async () => {
                       await onDeleteSnapshot();
-                      setFileResult(null);
+                      setAppliedDigest(null);
                       setConfirmDeleteSnap(false);
                     }}
                     className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-medium active:scale-95 transition cursor-pointer"
@@ -164,7 +203,7 @@ export function HealthSyncModal({
           <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-100 font-medium">导入 iPhone 健康压缩包</span>
-              <span className="text-[11px] text-emerald-400">100% 离线保留近 90 天</span>
+              <span className="text-[11px] text-emerald-400">解析完成自动写入</span>
             </div>
 
             <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-400 leading-relaxed">
@@ -178,7 +217,7 @@ export function HealthSyncModal({
               className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 text-white font-medium active:scale-95 hover:opacity-90 disabled:opacity-50 transition cursor-pointer shadow-lg"
             >
               <FileArchive className="w-4 h-4" />
-              {parsing ? '正在流式解析中...' : '选择 export.zip 或 export.xml'}
+              {parsing ? '正在后台流式解析中...' : '选择 export.zip 或 export.xml'}
             </button>
 
             <input
@@ -212,79 +251,36 @@ export function HealthSyncModal({
               </div>
             )}
           </div>
-
-          {/* 解析结果预览 */}
-          {activeDigest && (
-            <div className="rounded-xl bg-slate-900/70 border border-slate-800 p-3.5 space-y-2.5">
-              <div className="flex items-center gap-1.5 text-[11px] text-emerald-300 font-medium">
-                <Activity className="w-3.5 h-3.5" />
-                <span>已提炼近 {activeDigest.periodDays} 天健康基线（写入前预览）</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                {activeDigest.steps && (
-                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80">
-                    <div className="text-slate-400">日均步数</div>
-                    <div className="text-slate-100 font-semibold mt-0.5">
-                      {Math.round(activeDigest.steps.avg ?? 0)} 步
-                    </div>
-                  </div>
-                )}
-                {activeDigest.sleepHours && (
-                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80">
-                    <div className="text-slate-400">平均睡眠</div>
-                    <div className="text-slate-100 font-semibold mt-0.5">{activeDigest.sleepHours.avg} 小时</div>
-                  </div>
-                )}
-                {activeDigest.restingHr && (
-                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80">
-                    <div className="text-slate-400">静息心率</div>
-                    <div className="text-slate-100 font-semibold mt-0.5">
-                      {Math.round(activeDigest.restingHr.avg ?? 0)} bpm
-                    </div>
-                  </div>
-                )}
-                {activeDigest.weightKg && (
-                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80">
-                    <div className="text-slate-400">最新体重</div>
-                    <div className="text-slate-100 font-semibold mt-0.5">{activeDigest.weightKg.latest} kg</div>
-                  </div>
-                )}
-                {(activeDigest.workoutCount ?? 0) > 0 && (
-                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80 col-span-2">
-                    <div className="text-slate-400">体能锻炼</div>
-                    <div className="text-slate-100 font-semibold mt-0.5">
-                      共 {activeDigest.workoutCount} 次 · 累计 {Math.round(activeDigest.workoutMinutes ?? 0)} 分钟
-                    </div>
-                  </div>
-                )}
-              </div>
-              {activeDigest.insights && activeDigest.insights.length > 0 && (
-                <div className="pt-2 border-t border-slate-800/80 space-y-1 text-[11px] text-sky-200">
-                  {activeDigest.insights.map((line, i) => (
-                    <div key={i}>• {line}</div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
         {/* 底部操作 */}
         <div className="px-5 py-3.5 border-t border-slate-800 flex items-center justify-end gap-2 bg-slate-950/60">
-          <button
-            onClick={onClose}
-            className="px-3.5 py-2 rounded-xl text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
-          >
-            取消
-          </button>
-          <button
-            onClick={handleConfirmApply}
-            disabled={!activeDigest || saving || parsing}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 text-xs font-medium cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            {saving ? '写入中...' : '写入「作息与生活习惯」节点'}
-          </button>
+          {appliedDigest ? (
+            <>
+              <button
+                onClick={onClose}
+                className="px-3.5 py-2 rounded-xl text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+              >
+                完成
+              </button>
+              <button
+                onClick={() => {
+                  onClose();
+                  onViewTargetNode();
+                }}
+                className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-medium cursor-pointer"
+              >
+                查看「作息与生活习惯」节点
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+            >
+              关闭
+            </button>
+          )}
         </div>
       </div>
     </div>

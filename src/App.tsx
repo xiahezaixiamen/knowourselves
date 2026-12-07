@@ -109,7 +109,6 @@ export default function App() {
 
     await handleUpdateNode(updated);
     setSelectedId(updated.id);
-    setDrawerOpen(true);
   };
 
   const handleDeleteHealthSnapshot = async () => {
@@ -384,6 +383,10 @@ export default function App() {
         onClose={() => setHealthOpen(false)}
         onApplyDigest={handleApplyHealthDigest}
         onDeleteSnapshot={handleDeleteHealthSnapshot}
+        onViewTargetNode={() => {
+          setSelectedId('lifestyle');
+          setDrawerOpen(true);
+        }}
       />
     </div>
   );

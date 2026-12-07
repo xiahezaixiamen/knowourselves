@@ -4,9 +4,17 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.4.3';
+export const APP_VERSION = '0.4.4';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.4.4',
+    date: '2026-12-07',
+    items: [
+      '健康压缩包解析完成（或重新解析）后自动写入「作息与生活习惯」节点，直接展示成功反馈与指标摘要，省去二次确认点击',
+      '移除节点详情抽屉中冗余的「+ 注入碎片」手动录入表单，交互更简洁克制'
+    ]
+  },
   {
     version: '0.4.3',
     date: '2026-12-07',
