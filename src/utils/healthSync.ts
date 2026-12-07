@@ -1,4 +1,5 @@
 import { Unzip, UnzipInflate } from 'fflate';
+import type { HealthRawSnapshot, HealthWorkoutRecord } from '../types';
 
 export interface HealthMetricStat {
   avg?: number;
@@ -352,26 +353,128 @@ function parseAppleDateMs(s: string): number {
 }
 
 /**
- * 流式解析 iPhone「健康」导出的 export.zip 或 export.xml，低内存占用、100% 本地完成。
+ * 基于本地持久化的 90 天健康原始快照，纯同步执行第二层分析（支持未来算法升级后一键重算）。
+ */
+export function analyzeHealthSnapshot(snapshot: HealthRawSnapshot): HealthDigest {
+  const periodDays = snapshot.periodDays || 90;
+  const recent14Date = new Date(Date.now() - 14 * 86400 * 1000).toISOString().slice(0, 10);
+
+  const stepsArr = Object.values(snapshot.dailySteps);
+  const sleepArr = Object.values(snapshot.dailySleepHours).filter((h) => h >= 0.5 && h <= 18);
+  const hrArr = Object.values(snapshot.dailyRestingHr);
+  const weightArr = snapshot.weights.map((w) => w.kg);
+
+  const steps = calcStat(stepsArr, '步');
+  const sleepHours = calcStat(sleepArr, 'h');
+  const restingHr = calcStat(hrArr, 'bpm');
+  const weightKg = calcStat(weightArr, 'kg');
+
+  const workoutCount = snapshot.workouts.length;
+  const workoutMinutes = snapshot.workouts.reduce((sum, w) => sum + w.minutes, 0);
+
+  const insights: string[] = [];
+  if (workoutCount > 0) {
+    const workoutTypes = new Map<string, number>();
+    const workoutBuckets = new Map<string, number>();
+    for (const w of snapshot.workouts) {
+      workoutTypes.set(w.type, (workoutTypes.get(w.type) || 0) + 1);
+      const bucket = getTimeBucket(w.hour);
+      workoutBuckets.set(bucket, (workoutBuckets.get(bucket) || 0) + 1);
+    }
+
+    const topTypes = Array.from(workoutTypes.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([name, cnt]) => `${name} ${cnt}次(${Math.round((cnt / workoutCount) * 100)}%)`);
+    if (topTypes.length > 0) {
+      insights.push(`运动构成以 ${topTypes.join('、')} 为主，单次均长 ${Math.round(workoutMinutes / workoutCount)} 分钟`);
+    }
+    const topBucket = Array.from(workoutBuckets.entries()).sort((a, b) => b[1] - a[1])[0];
+    if (topBucket) {
+      insights.push(`偏好${topBucket[0]}锻炼（占 ${Math.round((topBucket[1] / workoutCount) * 100)}%）`);
+    }
+  }
+
+  const stepEntries = Object.entries(snapshot.dailySteps);
+  if (stepEntries.length >= 14) {
+    let recentSum = 0;
+    let recentCnt = 0;
+    let prevSum = 0;
+    let prevCnt = 0;
+    let wdSum = 0;
+    let wdCnt = 0;
+    let weSum = 0;
+    let weCnt = 0;
+
+    for (const [day, val] of stepEntries) {
+      if (day >= recent14Date) {
+        recentSum += val;
+        recentCnt += 1;
+      } else {
+        prevSum += val;
+        prevCnt += 1;
+      }
+      const dow = new Date(`${day}T12:00:00`).getDay();
+      if (dow === 0 || dow === 6) {
+        weSum += val;
+        weCnt += 1;
+      } else {
+        wdSum += val;
+        wdCnt += 1;
+      }
+    }
+
+    if (recentCnt >= 5 && prevCnt >= 10) {
+      const rAvg = recentSum / recentCnt;
+      const pAvg = prevSum / prevCnt;
+      const pct = Math.round(((rAvg - pAvg) / Math.max(1, pAvg)) * 100);
+      if (Math.abs(pct) >= 10) {
+        insights.push(`近 14 天日均步数较前期${pct > 0 ? '提升' : '下降'} ${Math.abs(pct)}%`);
+      }
+    }
+
+    if (wdCnt >= 5 && weCnt >= 2) {
+      const wdAvg = Math.round(wdSum / wdCnt);
+      const weAvg = Math.round(weSum / weCnt);
+      const diffPct = Math.round(((weAvg - wdAvg) / Math.max(1, wdAvg)) * 100);
+      if (Math.abs(diffPct) >= 15) {
+        insights.push(
+          diffPct > 0
+            ? `周末活动量(${weAvg}步)明显高于工作日(${wdAvg}步)`
+            : `工作日活动量(${wdAvg}步)高于周末(${weAvg}步)`
+        );
+      }
+    }
+  }
+
+  return buildDigest({
+    periodDays,
+    steps,
+    sleepHours,
+    restingHr,
+    weightKg,
+    workoutCount: workoutCount || undefined,
+    workoutMinutes: workoutMinutes || undefined,
+    insights: insights.length > 0 ? insights : undefined
+  });
+}
+
+/**
+ * 流式解析 iPhone「健康」导出的 export.zip 或 export.xml，并返回可持久化的 90 天快照与分析摘要。
  */
 export async function parseHealthExportFile(
   file: File,
   onProgress?: (p: ExportParseProgress) => void
-): Promise<HealthDigest> {
+): Promise<{ digest: HealthDigest; snapshot: HealthRawSnapshot }> {
   const periodDays = 90;
   const cutoffDate = new Date(Date.now() - periodDays * 86400 * 1000).toISOString().slice(0, 10);
-  const recent14Date = new Date(Date.now() - 14 * 86400 * 1000).toISOString().slice(0, 10);
 
   const dailySteps = new Map<string, number>();
   const dailySleepMin = new Map<string, number>();
   const dailyHr = new Map<string, { sum: number; count: number }>();
-  const weights90: number[] = [];
-  const workoutTypes = new Map<string, number>();
-  const workoutBuckets = new Map<string, number>();
-  let latestWeight: number | null = null;
-  let latestWeightDate = '';
-  let workoutCount = 0;
-  let workoutMinutes = 0;
+  const weights90: { date: string; kg: number }[] = [];
+  const workouts: HealthWorkoutRecord[] = [];
+  let latestWeight: { date: string; kg: number } | null = null;
   let scannedRecords = 0;
 
   const decoder = new TextDecoder('utf-8');
@@ -421,15 +524,14 @@ export async function parseHealthExportFile(
             if (Number.isFinite(dur) && dur > 0) {
               const unit = getAttr(tag, 'durationUnit') || 'min';
               const mins = unit === 's' ? dur / 60 : unit === 'hr' || unit === 'h' ? dur * 60 : dur;
-              workoutCount += 1;
-              workoutMinutes += mins;
               const actName = mapWorkoutType(getAttr(tag, 'workoutActivityType'));
-              workoutTypes.set(actName, (workoutTypes.get(actName) || 0) + 1);
               const hour = parseInt(startDate.slice(11, 13), 10);
-              if (Number.isFinite(hour)) {
-                const bucket = getTimeBucket(hour);
-                workoutBuckets.set(bucket, (workoutBuckets.get(bucket) || 0) + 1);
-              }
+              workouts.push({
+                date: startDate.slice(0, 10),
+                hour: Number.isFinite(hour) ? hour : 12,
+                type: actName,
+                minutes: round1(mins)
+              });
             }
           }
         }
@@ -468,12 +570,11 @@ export async function parseHealthExportFile(
         if (!Number.isFinite(val) || val <= 0) continue;
         const unit = getAttr(tag, 'unit');
         if (unit === 'lb') val = round1(val * 0.453592);
-        if (day >= latestWeightDate) {
-          latestWeightDate = day;
-          latestWeight = round1(val);
+        if (!latestWeight || day >= latestWeight.date) {
+          latestWeight = { date: day, kg: round1(val) };
         }
         if (day >= cutoffDate) {
-          weights90.push(val);
+          weights90.push({ date: day, kg: round1(val) });
         }
       } else if (type === 'HKCategoryTypeIdentifierSleepAnalysis') {
         const val = getAttr(tag, 'value') || '';
@@ -563,19 +664,33 @@ export async function parseHealthExportFile(
     throw new Error('压缩包中未找到 export.xml，请确认选择的是 iPhone「健康」导出的 export.zip');
   }
 
-  const stepsArr = Array.from(dailySteps.values());
-  const sleepArr = Array.from(dailySleepMin.values())
-    .map((m) => round1(m / 60))
-    .filter((h) => h >= 0.5 && h <= 18);
-  const hrArr = Array.from(dailyHr.values()).map((v) => round1(v.sum / v.count));
+  const dailySleepHoursObj: Record<string, number> = {};
+  for (const [day, mins] of dailySleepMin.entries()) {
+    const h = round1(mins / 60);
+    if (h >= 0.5 && h <= 18) {
+      dailySleepHoursObj[day] = h;
+    }
+  }
+
+  const dailyRestingHrObj: Record<string, number> = {};
+  for (const [day, v] of dailyHr.entries()) {
+    dailyRestingHrObj[day] = round1(v.sum / v.count);
+  }
+
+  const dailyStepsObj: Record<string, number> = {};
+  for (const [day, val] of dailySteps.entries()) {
+    dailyStepsObj[day] = Math.round(val);
+  }
+
   const finalWeights = weights90.length > 0 ? weights90 : latestWeight ? [latestWeight] : [];
 
-  const steps = calcStat(stepsArr, '步');
-  const sleepHours = calcStat(sleepArr, 'h');
-  const restingHr = calcStat(hrArr, 'bpm');
-  const weightKg = calcStat(finalWeights, 'kg');
-
-  if (!steps && !sleepHours && !restingHr && !weightKg && workoutCount === 0) {
+  if (
+    Object.keys(dailyStepsObj).length === 0 &&
+    Object.keys(dailySleepHoursObj).length === 0 &&
+    Object.keys(dailyRestingHrObj).length === 0 &&
+    finalWeights.length === 0 &&
+    workouts.length === 0
+  ) {
     throw new Error('已扫描文件，但近 90 天内未找到步数、睡眠、心率、体重或锻炼记录');
   }
 
@@ -585,82 +700,19 @@ export async function parseHealthExportFile(
     stage: '解析完成'
   });
 
-  // 提炼第二层高价值行为与趋势洞察
-  const insights: string[] = [];
-
-  if (workoutCount > 0) {
-    const topTypes = Array.from(workoutTypes.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .map(([name, cnt]) => `${name} ${cnt}次(${Math.round((cnt / workoutCount) * 100)}%)`);
-    if (topTypes.length > 0) {
-      insights.push(`运动构成以 ${topTypes.join('、')} 为主，单次均长 ${Math.round(workoutMinutes / workoutCount)} 分钟`);
-    }
-    const topBucket = Array.from(workoutBuckets.entries()).sort((a, b) => b[1] - a[1])[0];
-    if (topBucket) {
-      insights.push(`偏好${topBucket[0]}锻炼（占 ${Math.round((topBucket[1] / workoutCount) * 100)}%）`);
-    }
-  }
-
-  if (dailySteps.size >= 14) {
-    let recentSum = 0;
-    let recentCnt = 0;
-    let prevSum = 0;
-    let prevCnt = 0;
-    let wdSum = 0;
-    let wdCnt = 0;
-    let weSum = 0;
-    let weCnt = 0;
-
-    for (const [day, val] of dailySteps.entries()) {
-      if (day >= recent14Date) {
-        recentSum += val;
-        recentCnt += 1;
-      } else {
-        prevSum += val;
-        prevCnt += 1;
-      }
-      const dow = new Date(`${day}T12:00:00`).getDay();
-      if (dow === 0 || dow === 6) {
-        weSum += val;
-        weCnt += 1;
-      } else {
-        wdSum += val;
-        wdCnt += 1;
-      }
-    }
-
-    if (recentCnt >= 5 && prevCnt >= 10) {
-      const rAvg = recentSum / recentCnt;
-      const pAvg = prevSum / prevCnt;
-      const pct = Math.round(((rAvg - pAvg) / Math.max(1, pAvg)) * 100);
-      if (Math.abs(pct) >= 10) {
-        insights.push(`近 14 天日均步数较前期${pct > 0 ? '提升' : '下降'} ${Math.abs(pct)}%`);
-      }
-    }
-
-    if (wdCnt >= 5 && weCnt >= 2) {
-      const wdAvg = Math.round(wdSum / wdCnt);
-      const weAvg = Math.round(weSum / weCnt);
-      const diffPct = Math.round(((weAvg - wdAvg) / Math.max(1, wdAvg)) * 100);
-      if (Math.abs(diffPct) >= 15) {
-        insights.push(
-          diffPct > 0
-            ? `周末活动量(${weAvg}步)明显高于工作日(${wdAvg}步)`
-            : `工作日活动量(${wdAvg}步)高于周末(${weAvg}步)`
-        );
-      }
-    }
-  }
-
-  return buildDigest({
+  const snapshot: HealthRawSnapshot = {
+    id: 'health_90d',
+    capturedAt: new Date().toISOString(),
     periodDays,
-    steps,
-    sleepHours,
-    restingHr,
-    weightKg,
-    workoutCount: workoutCount || undefined,
-    workoutMinutes: workoutMinutes || undefined,
-    insights: insights.length > 0 ? insights : undefined
-  });
+    dailySteps: dailyStepsObj,
+    dailySleepHours: dailySleepHoursObj,
+    dailyRestingHr: dailyRestingHrObj,
+    weights: finalWeights,
+    workouts
+  };
+
+  return {
+    digest: analyzeHealthSnapshot(snapshot),
+    snapshot
+  };
 }

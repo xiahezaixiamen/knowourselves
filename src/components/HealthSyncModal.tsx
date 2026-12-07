@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Activity,
   ChevronDown,
   ChevronUp,
   ClipboardPaste,
-  ExternalLink,
   FileArchive,
   HeartPulse,
+  RefreshCw,
   Sparkles,
   X
 } from 'lucide-react';
+import type { HealthRawSnapshot } from '../types';
 import {
+  analyzeHealthSnapshot,
   parseHealthExportFile,
   parseHealthInput,
   SAMPLE_HEALTH_TEXT,
@@ -20,23 +22,17 @@ import {
 
 interface Props {
   open: boolean;
-  initialRaw?: string;
-  autoHintFromShortcut?: boolean;
+  savedSnapshot?: HealthRawSnapshot | null;
   onClose: () => void;
-  onApplyDigest: (digest: HealthDigest) => Promise<void>;
+  onApplyDigest: (digest: HealthDigest, snapshot?: HealthRawSnapshot) => Promise<void>;
 }
 
-const SHORTCUT_NAME = 'KnowOurselves健康同步';
-
-export function HealthSyncModal({
-  open,
-  initialRaw = '',
-  autoHintFromShortcut = false,
-  onClose,
-  onApplyDigest
-}: Props) {
-  const [rawText, setRawText] = useState(initialRaw);
-  const [fileDigest, setFileDigest] = useState<HealthDigest | null>(null);
+export function HealthSyncModal({ open, savedSnapshot, onClose, onApplyDigest }: Props) {
+  const [rawText, setRawText] = useState('');
+  const [fileResult, setFileResult] = useState<{
+    digest: HealthDigest;
+    snapshot?: HealthRawSnapshot;
+  } | null>(null);
   const [parsing, setParsing] = useState(false);
   const [progress, setProgress] = useState<ExportParseProgress | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -45,32 +41,10 @@ export function HealthSyncModal({
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    if (open && initialRaw) {
-      setRawText(initialRaw);
-      setAdvancedOpen(true);
-    }
-  }, [open, initialRaw]);
-
-  useEffect(() => {
-    if (open && autoHintFromShortcut) {
-      setAdvancedOpen(true);
-      setClipboardTip('已从快捷指令返回！点下方「读取剪贴板」即可完成同步。');
-    } else if (!open) {
-      setClipboardTip(null);
-      setErrorMsg(null);
-      setProgress(null);
-    }
-  }, [open, autoHintFromShortcut]);
-
   if (!open) return null;
 
   const textDigest = rawText.trim() ? parseHealthInput(rawText) : null;
-  const activeDigest = fileDigest || textDigest;
-
-  const handleLaunchShortcut = () => {
-    window.location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT_NAME)}`;
-  };
+  const activeDigest = fileResult?.digest || textDigest;
 
   const handleSelectExportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -78,13 +52,13 @@ export function HealthSyncModal({
     if (!file) return;
 
     setErrorMsg(null);
-    setFileDigest(null);
+    setFileResult(null);
     setParsing(true);
     setProgress({ percent: 0, scannedRecords: 0, stage: '准备读取文件...' });
 
     try {
       const result = await parseHealthExportFile(file, (p) => setProgress(p));
-      setFileDigest(result);
+      setFileResult(result);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '解析失败，请确认选择的是 export.zip 或 export.xml');
       setProgress(null);
@@ -93,9 +67,17 @@ export function HealthSyncModal({
     }
   };
 
+  const handleReanalyzeSnapshot = () => {
+    if (!savedSnapshot) return;
+    setErrorMsg(null);
+    setProgress(null);
+    const digest = analyzeHealthSnapshot(savedSnapshot);
+    setFileResult({ digest, snapshot: savedSnapshot });
+  };
+
   const handleReadClipboard = async () => {
     setClipboardTip(null);
-    setFileDigest(null);
+    setFileResult(null);
     try {
       if (!navigator.clipboard?.readText) {
         setClipboardTip('当前浏览器不支持直接读取剪贴板，请长按下方输入框粘贴。');
@@ -116,9 +98,9 @@ export function HealthSyncModal({
     if (!activeDigest || saving) return;
     setSaving(true);
     try {
-      await onApplyDigest(activeDigest);
+      await onApplyDigest(activeDigest, fileResult?.snapshot);
       setRawText('');
-      setFileDigest(null);
+      setFileResult(null);
       setProgress(null);
       onClose();
     } finally {
@@ -139,7 +121,7 @@ export function HealthSyncModal({
         <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <HeartPulse className="w-4 h-4 text-rose-400" />
-            <h3 className="text-sm font-semibold text-slate-100">iPhone 健康导入（近 90 天基线）</h3>
+            <h3 className="text-sm font-semibold text-slate-100">iPhone 健康数据（近 90 天）</h3>
           </div>
           <button
             onClick={onClose}
@@ -152,40 +134,47 @@ export function HealthSyncModal({
 
         {/* 主体内容 */}
         <div className="p-5 overflow-y-auto space-y-4 text-xs">
-          {autoHintFromShortcut && (
-            <div className="rounded-xl bg-sky-500/15 border border-sky-500/40 px-3.5 py-2.5 text-sky-200 text-xs font-medium">
-              已收到快捷指令回调！请点下方「读取剪贴板」完成解析与写入。
+          {/* 已保留的 90 天原始数据快照（支持免重新导出，直接用最新算法重算） */}
+          {savedSnapshot && (
+            <div className="rounded-xl bg-sky-500/10 border border-sky-500/30 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sky-200 font-medium">已保留近 90 天本地健康数据</span>
+                <span className="text-[11px] font-mono text-sky-300/80">
+                  {savedSnapshot.capturedAt.slice(0, 10)}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-300">
+                含 {Object.keys(savedSnapshot.dailySteps).length} 天步数、
+                {Object.keys(savedSnapshot.dailyRestingHr).length} 天心率、
+                {savedSnapshot.workouts.length} 次锻炼记录。后续升级算法可直接重算，无需重新导出压缩包。
+              </div>
+              <button
+                onClick={handleReanalyzeSnapshot}
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-medium active:scale-95 transition cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> 基于本地保留数据重新解析
+              </button>
             </div>
           )}
 
-          {/* 入口 1：快捷指令一键同步 */}
-          <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3.5 space-y-2.5">
+          {/* 主入口：零配置直接选择 export.zip / export.xml */}
+          <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-100 font-medium">方式一 · 快捷指令 1 秒同步</span>
-              <span className="text-[11px] text-sky-400">日常推荐</span>
+              <span className="text-slate-100 font-medium">导入 iPhone 健康压缩包</span>
+              <span className="text-[11px] text-emerald-400">100% 离线保留近 90 天</span>
             </div>
-            <button
-              onClick={handleLaunchShortcut}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-white font-medium active:scale-95 hover:opacity-90 transition cursor-pointer shadow-lg"
-            >
-              <ExternalLink className="w-4 h-4" />
-              拉起「{SHORTCUT_NAME}」快捷指令
-            </button>
-          </div>
 
-          {/* 入口 2：零配置直接选择 export.zip / export.xml */}
-          <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-100 font-medium">方式二 · 零配置解析导出压缩包</span>
-              <span className="text-[11px] text-emerald-400">100% 离线</span>
-            </div>
+            <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-400 leading-relaxed">
+              <li>打开 iPhone「健康」App → 右上角头像 → 拉到底点「导出所有健康数据」</li>
+              <li>存储到「文件」后，点下方按钮选中 <code className="text-sky-300">export.zip</code></li>
+            </ol>
 
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={parsing}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-medium active:scale-95 disabled:opacity-50 transition cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 text-white font-medium active:scale-95 hover:opacity-90 disabled:opacity-50 transition cursor-pointer shadow-lg"
             >
-              <FileArchive className="w-4 h-4 text-rose-400" />
+              <FileArchive className="w-4 h-4" />
               {parsing ? '正在流式解析中...' : '选择 export.zip 或 export.xml'}
             </button>
 
@@ -276,13 +265,13 @@ export function HealthSyncModal({
             </div>
           )}
 
-          {/* 折叠高级选项：文本粘贴 / 快捷指令 */}
+          {/* 折叠高级选项：文本粘贴兜底 */}
           <div className="border-t border-slate-800/80 pt-2">
             <button
               onClick={() => setAdvancedOpen((v) => !v)}
               className="w-full flex items-center justify-between text-[11px] text-slate-400 hover:text-slate-200 py-1 cursor-pointer"
             >
-              <span>其他导入方式（文本粘贴 / 示例体验）</span>
+              <span>手动文本粘贴 / 示例体验</span>
               {advancedOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
 
@@ -291,7 +280,7 @@ export function HealthSyncModal({
                 <div className="flex items-center justify-end gap-2">
                   <button
                     onClick={() => {
-                      setFileDigest(null);
+                      setFileResult(null);
                       setRawText(SAMPLE_HEALTH_TEXT);
                     }}
                     className="text-[11px] text-slate-400 hover:text-sky-300 cursor-pointer"
@@ -316,7 +305,7 @@ export function HealthSyncModal({
                   rows={3}
                   value={rawText}
                   onChange={(e) => {
-                    setFileDigest(null);
+                    setFileResult(null);
                     setRawText(e.target.value);
                   }}
                   placeholder="粘贴 JSON 或健康文本..."

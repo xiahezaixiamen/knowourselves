@@ -4,9 +4,18 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.3.3';
+export const APP_VERSION = '0.4.0';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.4.0',
+    date: '2026-12-07',
+    items: [
+      '新增近 90 天健康原始快照持久化（IndexedDB）：导入 export.zip 后，按天聚合的步数/睡眠/心率/体重与每次锻炼明细永久保留在本地（并随 JSON 备份一并导出）',
+      '支持「基于本地保留数据重新解析」：后续解析算法升级后，无需重新去 iPhone 健康导出压缩包，点一下即可用最新算法重新提炼并更新节点',
+      '精简健康导入弹窗：移除易爆内存的快捷指令入口，专注零配置压缩包导入'
+    ]
+  },
   {
     version: '0.3.3',
     date: '2026-12-07',

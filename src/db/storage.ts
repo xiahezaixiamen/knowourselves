@@ -1,16 +1,22 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { BackupPayload, CoreLink, CoreNode, SceneId } from '../types';
+import type { BackupPayload, CoreLink, CoreNode, HealthRawSnapshot, SceneId } from '../types';
 import { SEED_LINKS, SEED_NODES } from '../data/seed';
 
 class KnowOurselvesDB extends Dexie {
   nodes!: EntityTable<CoreNode, 'id'>;
   links!: EntityTable<CoreLink, 'id'>;
+  healthSnapshots!: EntityTable<HealthRawSnapshot, 'id'>;
 
   constructor() {
     super('knowourselves_local_db');
     this.version(1).stores({
       nodes: 'id, label',
       links: 'id, from, to'
+    });
+    this.version(2).stores({
+      nodes: 'id, label',
+      links: 'id, from, to',
+      healthSnapshots: 'id'
     });
   }
 }
@@ -51,12 +57,25 @@ export async function saveNode(node: CoreNode): Promise<void> {
   await syncToLocalFolder();
 }
 
+export async function loadHealthSnapshot(): Promise<HealthRawSnapshot | undefined> {
+  return db.healthSnapshots.get('health_90d');
+}
+
+export async function saveHealthSnapshot(snapshot: HealthRawSnapshot): Promise<void> {
+  await db.healthSnapshots.put(snapshot);
+  await syncToLocalFolder();
+}
+
 export async function replaceAllData(payload: BackupPayload): Promise<void> {
-  await db.transaction('rw', db.nodes, db.links, async () => {
+  await db.transaction('rw', db.nodes, db.links, db.healthSnapshots, async () => {
     await db.nodes.clear();
     await db.links.clear();
+    await db.healthSnapshots.clear();
     await db.nodes.bulkPut(payload.nodes);
     await db.links.bulkPut(payload.links);
+    if (payload.healthSnapshot) {
+      await db.healthSnapshots.put(payload.healthSnapshot);
+    }
   });
   await syncToLocalFolder();
 }
@@ -76,12 +95,17 @@ export function buildCompiledMarkdown(nodes: CoreNode[], scene: SceneId): string
 }
 
 export async function exportBackupJson(): Promise<string> {
-  const [nodes, links] = await Promise.all([db.nodes.toArray(), db.links.toArray()]);
+  const [nodes, links, healthSnapshot] = await Promise.all([
+    db.nodes.toArray(),
+    db.links.toArray(),
+    db.healthSnapshots.get('health_90d')
+  ]);
   const payload: BackupPayload = {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     nodes,
-    links
+    links,
+    ...(healthSnapshot ? { healthSnapshot } : {})
   };
   return JSON.stringify(payload, null, 2);
 }

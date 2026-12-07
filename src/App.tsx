@@ -11,14 +11,16 @@ import {
   RotateCcw,
   HeartPulse
 } from 'lucide-react';
-import type { BackupPayload, CoreLink, CoreNode, SceneId } from './types';
+import type { BackupPayload, CoreLink, CoreNode, HealthRawSnapshot, SceneId } from './types';
 import { APP_VERSION } from './data/changelog';
 import {
   bindLocalFolder,
   exportBackupJson,
   getBoundFolderName,
   loadGraph,
+  loadHealthSnapshot,
   replaceAllData,
+  saveHealthSnapshot,
   saveNode,
   supportsLocalFolderSync
 } from './db/storage';
@@ -39,8 +41,7 @@ export default function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
-  const [healthInitialRaw, setHealthInitialRaw] = useState('');
-  const [healthFromShortcut, setHealthFromShortcut] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState<HealthRawSnapshot | null>(null);
   const [zoomPercent, setZoomPercent] = useState(100);
   const [boundFolder, setBoundFolder] = useState<string | null>(() => getBoundFolderName());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -54,33 +55,9 @@ export default function App() {
         setSelectedId(n[0].id);
       }
     });
-  }, []);
-
-  // 监听来自 iPhone 快捷指令的 URL Hash 回调（#health-paste 或 #health=<JSON>）
-  useEffect(() => {
-    const handleHash = () => {
-      const hash = window.location.hash;
-      if (hash === '#health-paste') {
-        setHealthInitialRaw('');
-        setHealthFromShortcut(true);
-        setHealthOpen(true);
-        history.replaceState(null, '', window.location.pathname + window.location.search);
-      } else if (hash.startsWith('#health=')) {
-        try {
-          const decoded = decodeURIComponent(hash.slice('#health='.length));
-          setHealthInitialRaw(decoded);
-          setHealthFromShortcut(false);
-          setHealthOpen(true);
-        } catch {
-          // 忽略无效编码
-        } finally {
-          history.replaceState(null, '', window.location.pathname + window.location.search);
-        }
-      }
-    };
-    handleHash();
-    window.addEventListener('hashchange', handleHash);
-    return () => window.removeEventListener('hashchange', handleHash);
+    loadHealthSnapshot().then((snap) => {
+      if (snap) setSavedSnapshot(snap);
+    });
   }, []);
 
   const selectedNode = nodes.find((n) => n.id === selectedId) || nodes[0];
@@ -95,7 +72,12 @@ export default function App() {
     await saveNode(updated);
   };
 
-  const handleApplyHealthDigest = async (digest: HealthDigest) => {
+  const handleApplyHealthDigest = async (digest: HealthDigest, snapshot?: HealthRawSnapshot) => {
+    if (snapshot) {
+      await saveHealthSnapshot(snapshot);
+      setSavedSnapshot(snapshot);
+    }
+
     const target = nodes.find((n) => n.id === 'lifestyle') || nodes[0];
     if (!target) return;
 
@@ -150,6 +132,7 @@ export default function App() {
       await replaceAllData(parsed);
       setNodes(parsed.nodes);
       setLinks(parsed.links);
+      setSavedSnapshot(parsed.healthSnapshot ?? null);
       if (parsed.nodes[0]) setSelectedId(parsed.nodes[0].id);
     } catch (err) {
       alert(`导入失败：${err instanceof Error ? err.message : '未知错误'}`);
@@ -275,8 +258,6 @@ export default function App() {
               <button
                 onClick={() => {
                   setToolsOpen(false);
-                  setHealthFromShortcut(false);
-                  setHealthInitialRaw('');
                   setHealthOpen(true);
                 }}
                 className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25 active:scale-95 transition cursor-pointer font-medium"
@@ -373,8 +354,7 @@ export default function App() {
 
       <HealthSyncModal
         open={healthOpen}
-        initialRaw={healthInitialRaw}
-        autoHintFromShortcut={healthFromShortcut}
+        savedSnapshot={savedSnapshot}
         onClose={() => setHealthOpen(false)}
         onApplyDigest={handleApplyHealthDigest}
       />
