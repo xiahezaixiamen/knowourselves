@@ -1,5 +1,5 @@
 import { Unzip, UnzipInflate } from 'fflate';
-import type { HealthRawSnapshot, HealthWorkoutRecord } from '../types';
+import type { HealthProfile, HealthRawSnapshot, HealthWorkoutRecord } from '../types';
 
 const WORKOUT_NAME_MAP: Record<string, string> = {
   HKWorkoutActivityTypeTraditionalStrengthTraining: '力量训练',
@@ -18,9 +18,9 @@ const WORKOUT_NAME_MAP: Record<string, string> = {
   HKWorkoutActivityTypeBasketball: '篮球'
 };
 
-// 单次编译正则：由浏览器底层 C++/JIT 引擎直接跳过 90%+ 无关记录（逐秒心率、卡路里、距离等）
+// 单次编译正则：由浏览器底层 C++/JIT 引擎直接跳过无关记录，只匹配基础档案与日常核心指标
 const TARGET_TAG_RE =
-  /<(?:Record\s+type="HK(?:QuantityTypeIdentifier(?:StepCount|RestingHeartRate|BodyMass)|CategoryTypeIdentifierSleepAnalysis)"|Workout\s+)[^>]*>/g;
+  /<(?:Me\s+|Record\s+type="HK(?:QuantityTypeIdentifier(?:StepCount|ActiveEnergyBurned|RestingHeartRate|BodyMass|Height|BodyFatPercentage)|CategoryTypeIdentifierSleepAnalysis)"|Workout\s+)[^>]*>/g;
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
@@ -182,11 +182,17 @@ self.onmessage = async (e: MessageEvent<{ file: File }>) => {
     const cutoffDate = new Date(Date.now() - periodDays * 86400 * 1000).toISOString().slice(0, 10);
 
     const dailySteps = new Map<string, number>();
+    const dailyActiveKcal = new Map<string, number>();
     const dailySleepMin = new Map<string, number>();
     const dailyHr = new Map<string, { sum: number; count: number }>();
     const weights90: { date: string; kg: number }[] = [];
+    const bodyFat90: { date: string; pct: number }[] = [];
     const workouts: HealthWorkoutRecord[] = [];
+    const profile: HealthProfile = {};
+    let latestHeightCm = 0;
+    let latestHeightDate = '';
     let latestWeight: { date: string; kg: number } | null = null;
+    let latestBodyFat: { date: string; pct: number } | null = null;
     let matchedRecords = 0;
 
     const decoder = new TextDecoder('utf-8');
@@ -222,6 +228,22 @@ self.onmessage = async (e: MessageEvent<{ file: File }>) => {
         const tag = m[0];
         matchedRecords += 1;
 
+        // <Me ...> 基础档案（性别、年龄）
+        if (tag.charCodeAt(1) === 77) {
+          const dob = getAttr(tag, 'HKCharacteristicTypeIdentifierDateOfBirth');
+          if (dob && dob.length >= 4) {
+            const birthYear = parseInt(dob.slice(0, 4), 10);
+            const curYear = new Date().getFullYear();
+            if (Number.isFinite(birthYear) && birthYear > 1900 && birthYear <= curYear) {
+              profile.age = curYear - birthYear;
+            }
+          }
+          const sexRaw = getAttr(tag, 'HKCharacteristicTypeIdentifierBiologicalSex');
+          if (sexRaw === 'HKBiologicalSexMale') profile.sex = '男';
+          else if (sexRaw === 'HKBiologicalSexFemale') profile.sex = '女';
+          continue;
+        }
+
         // <Workout ...>
         if (tag.charCodeAt(1) === 87) {
           const startDate = getAttr(tag, 'startDate');
@@ -254,6 +276,13 @@ self.onmessage = async (e: MessageEvent<{ file: File }>) => {
           if (Number.isFinite(val) && val > 0) {
             dailySteps.set(startDay, (dailySteps.get(startDay) || 0) + val);
           }
+        } else if (tag.includes('ActiveEnergyBurned')) {
+          if (startDay < cutoffDate) continue;
+          let val = parseFloat(getAttr(tag, 'value') || '');
+          if (!Number.isFinite(val) || val <= 0) continue;
+          const unit = getAttr(tag, 'unit');
+          if (unit === 'kJ') val = val / 4.184;
+          dailyActiveKcal.set(startDay, (dailyActiveKcal.get(startDay) || 0) + val);
         } else if (tag.includes('RestingHeartRate')) {
           if (startDay < cutoffDate) continue;
           const val = parseFloat(getAttr(tag, 'value') || '');
@@ -262,6 +291,30 @@ self.onmessage = async (e: MessageEvent<{ file: File }>) => {
             cur.sum += val;
             cur.count += 1;
             dailyHr.set(startDay, cur);
+          }
+        } else if (tag.includes('Height')) {
+          let val = parseFloat(getAttr(tag, 'value') || '');
+          if (!Number.isFinite(val) || val <= 0) continue;
+          const unit = getAttr(tag, 'unit');
+          if (unit === 'm') val = val * 100;
+          else if (unit === 'ft') val = val * 30.48;
+          else if (unit === 'in') val = val * 2.54;
+          if (val >= 80 && val <= 250 && startDay >= latestHeightDate) {
+            latestHeightDate = startDay;
+            latestHeightCm = round1(val);
+          }
+        } else if (tag.includes('BodyFatPercentage')) {
+          let val = parseFloat(getAttr(tag, 'value') || '');
+          if (!Number.isFinite(val) || val <= 0) continue;
+          if (val <= 1) val = val * 100;
+          if (val >= 3 && val <= 65) {
+            const pct = round1(val);
+            if (!latestBodyFat || startDay >= latestBodyFat.date) {
+              latestBodyFat = { date: startDay, pct };
+            }
+            if (startDay >= cutoffDate) {
+              bodyFat90.push({ date: startDay, pct });
+            }
           }
         } else if (tag.includes('BodyMass')) {
           let val = parseFloat(getAttr(tag, 'value') || '');
@@ -425,26 +478,42 @@ self.onmessage = async (e: MessageEvent<{ file: File }>) => {
       dailyStepsObj[day] = Math.round(val);
     }
 
+    const dailyActiveKcalObj: Record<string, number> = {};
+    for (const [day, val] of dailyActiveKcal.entries()) {
+      dailyActiveKcalObj[day] = Math.round(val);
+    }
+
+    if (latestHeightCm > 0) {
+      profile.heightCm = latestHeightCm;
+    }
+    const hasProfile = Boolean(profile.sex || profile.age || profile.heightCm);
     const finalWeights = weights90.length > 0 ? weights90 : latestWeight ? [latestWeight] : [];
+    const finalBodyFat = bodyFat90.length > 0 ? bodyFat90 : latestBodyFat ? [latestBodyFat] : [];
 
     if (
+      !hasProfile &&
       Object.keys(dailyStepsObj).length === 0 &&
+      Object.keys(dailyActiveKcalObj).length === 0 &&
       Object.keys(dailySleepHoursObj).length === 0 &&
       Object.keys(dailyRestingHrObj).length === 0 &&
       finalWeights.length === 0 &&
+      finalBodyFat.length === 0 &&
       workouts.length === 0
     ) {
-      throw new Error('已扫描文件，但近 90 天内未找到步数、睡眠、心率、体重或锻炼记录');
+      throw new Error('已扫描文件，但未找到有效的个人健康或近 90 天活动记录');
     }
 
     const snapshot: HealthRawSnapshot = {
       id: 'health_90d',
       capturedAt: new Date().toISOString(),
       periodDays,
+      ...(hasProfile ? { profile } : {}),
       dailySteps: dailyStepsObj,
+      ...(Object.keys(dailyActiveKcalObj).length > 0 ? { dailyActiveKcal: dailyActiveKcalObj } : {}),
       dailySleepHours: dailySleepHoursObj,
       dailyRestingHr: dailyRestingHrObj,
       weights: finalWeights,
+      ...(finalBodyFat.length > 0 ? { bodyFatPct: finalBodyFat } : {}),
       workouts
     };
 

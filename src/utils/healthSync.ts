@@ -1,4 +1,4 @@
-import type { HealthRawSnapshot } from '../types';
+import type { HealthProfile, HealthRawSnapshot } from '../types';
 
 export interface HealthMetricStat {
   avg?: number;
@@ -12,10 +12,13 @@ export interface HealthMetricStat {
 export interface HealthDigest {
   periodDays: number;
   syncedAt: string;
+  profile?: HealthProfile;
   steps?: HealthMetricStat;
+  activeKcal?: HealthMetricStat;
   sleepHours?: HealthMetricStat;
   restingHr?: HealthMetricStat;
   weightKg?: HealthMetricStat;
+  bodyFatPct?: HealthMetricStat;
   workoutCount?: number;
   workoutMinutes?: number;
   insights?: string[];
@@ -57,10 +60,13 @@ function calcStat(values: number[], unit: string): HealthMetricStat | undefined 
 
 function buildDigest(partial: {
   periodDays: number;
+  profile?: HealthProfile;
   steps?: HealthMetricStat;
+  activeKcal?: HealthMetricStat;
   sleepHours?: HealthMetricStat;
   restingHr?: HealthMetricStat;
   weightKg?: HealthMetricStat;
+  bodyFatPct?: HealthMetricStat;
   workoutCount?: number;
   workoutMinutes?: number;
   insights?: string[];
@@ -73,11 +79,30 @@ function buildDigest(partial: {
     `[iPhone 健康近 ${partial.periodDays} 天基线 · 同步于 ${syncedAt}]`
   ];
 
+  const profileBits: string[] = [];
+  if (partial.profile?.sex) profileBits.push(partial.profile.sex);
+  if (partial.profile?.age) profileBits.push(`${partial.profile.age}岁`);
+  if (partial.profile?.heightCm) profileBits.push(`身高 ${partial.profile.heightCm}cm`);
+  if (partial.weightKg?.latest) profileBits.push(`体重 ${partial.weightKg.latest}kg`);
+  if (partial.bodyFatPct?.latest) profileBits.push(`体脂 ${partial.bodyFatPct.latest}%`);
+
+  if (profileBits.length > 0) {
+    parts.push(profileBits.join(' / '));
+    reportLines.push(`• 基础档案：${profileBits.join(' · ')}`);
+  }
+
   if (partial.steps) {
     const s = partial.steps;
     parts.push(`日均步数 ${Math.round(s.avg ?? 0)}`);
     reportLines.push(
       `• 步数：日均 ${Math.round(s.avg ?? 0)} 步（区间 ${Math.round(s.min ?? 0)}~${Math.round(s.max ?? 0)}，共 ${s.count} 天）`
+    );
+  }
+  if (partial.activeKcal) {
+    const k = partial.activeKcal;
+    parts.push(`日均活动消耗 ${Math.round(k.avg ?? 0)} kcal`);
+    reportLines.push(
+      `• 活动消耗：日均 ${Math.round(k.avg ?? 0)} kcal（区间 ${Math.round(k.min ?? 0)}~${Math.round(k.max ?? 0)} kcal，共 ${k.count} 天）`
     );
   }
   if (partial.sleepHours) {
@@ -93,13 +118,6 @@ function buildDigest(partial: {
     parts.push(`静息心率 ${Math.round(hr.avg ?? 0)} bpm`);
     reportLines.push(
       `• 静息心率：均值 ${Math.round(hr.avg ?? 0)} bpm（最新 ${Math.round(hr.latest ?? 0)} bpm，区间 ${Math.round(hr.min ?? 0)}~${Math.round(hr.max ?? 0)}）`
-    );
-  }
-  if (partial.weightKg) {
-    const w = partial.weightKg;
-    parts.push(`体重 ${w.latest} kg`);
-    reportLines.push(
-      `• 体重：最新 ${w.latest} kg（${partial.periodDays} 天均值 ${w.avg} kg，区间 ${w.min}~${w.max} kg）`
     );
   }
   if ((partial.workoutCount ?? 0) > 0 || (partial.workoutMinutes ?? 0) > 0) {
@@ -147,14 +165,18 @@ export function analyzeHealthSnapshot(snapshot: HealthRawSnapshot): HealthDigest
   const recent14Date = new Date(Date.now() - 14 * 86400 * 1000).toISOString().slice(0, 10);
 
   const stepsArr = Object.values(snapshot.dailySteps);
+  const activeKcalArr = snapshot.dailyActiveKcal ? Object.values(snapshot.dailyActiveKcal) : [];
   const sleepArr = Object.values(snapshot.dailySleepHours).filter((h) => h >= 0.5 && h <= 18);
   const hrArr = Object.values(snapshot.dailyRestingHr);
   const weightArr = snapshot.weights.map((w) => w.kg);
+  const bodyFatArr = snapshot.bodyFatPct ? snapshot.bodyFatPct.map((b) => b.pct) : [];
 
   const steps = calcStat(stepsArr, '步');
+  const activeKcal = calcStat(activeKcalArr, 'kcal');
   const sleepHours = calcStat(sleepArr, 'h');
   const restingHr = calcStat(hrArr, 'bpm');
   const weightKg = calcStat(weightArr, 'kg');
+  const bodyFatPct = calcStat(bodyFatArr, '%');
 
   const workoutCount = snapshot.workouts.length;
   const workoutMinutes = snapshot.workouts.reduce((sum, w) => sum + w.minutes, 0);
@@ -236,10 +258,13 @@ export function analyzeHealthSnapshot(snapshot: HealthRawSnapshot): HealthDigest
 
   return buildDigest({
     periodDays,
+    profile: snapshot.profile,
     steps,
+    activeKcal,
     sleepHours,
     restingHr,
     weightKg,
+    bodyFatPct,
     workoutCount: workoutCount || undefined,
     workoutMinutes: workoutMinutes || undefined,
     insights: insights.length > 0 ? insights : undefined

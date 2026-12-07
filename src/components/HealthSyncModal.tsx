@@ -107,11 +107,39 @@ export function HealthSyncModal({
                 <span>已自动导入并更新到「作息与生活习惯」节点</span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-[11px]">
+                {(appliedDigest.profile?.sex ||
+                  appliedDigest.profile?.age ||
+                  appliedDigest.profile?.heightCm ||
+                  appliedDigest.weightKg ||
+                  appliedDigest.bodyFatPct) && (
+                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80 col-span-2">
+                    <div className="text-slate-400">基础身体档案</div>
+                    <div className="text-slate-100 font-semibold mt-0.5">
+                      {[
+                        appliedDigest.profile?.sex,
+                        appliedDigest.profile?.age ? `${appliedDigest.profile.age}岁` : null,
+                        appliedDigest.profile?.heightCm ? `${appliedDigest.profile.heightCm} cm` : null,
+                        appliedDigest.weightKg ? `${appliedDigest.weightKg.latest} kg` : null,
+                        appliedDigest.bodyFatPct ? `体脂 ${appliedDigest.bodyFatPct.latest}%` : null
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  </div>
+                )}
                 {appliedDigest.steps && (
                   <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80">
                     <div className="text-slate-400">日均步数</div>
                     <div className="text-slate-100 font-semibold mt-0.5">
                       {Math.round(appliedDigest.steps.avg ?? 0)} 步
+                    </div>
+                  </div>
+                )}
+                {appliedDigest.activeKcal && (
+                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80">
+                    <div className="text-slate-400">日均活动消耗</div>
+                    <div className="text-slate-100 font-semibold mt-0.5">
+                      {Math.round(appliedDigest.activeKcal.avg ?? 0)} kcal
                     </div>
                   </div>
                 )}
@@ -127,12 +155,6 @@ export function HealthSyncModal({
                     <div className="text-slate-100 font-semibold mt-0.5">
                       {Math.round(appliedDigest.restingHr.avg ?? 0)} bpm
                     </div>
-                  </div>
-                )}
-                {appliedDigest.weightKg && (
-                  <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800/80">
-                    <div className="text-slate-400">最新体重</div>
-                    <div className="text-slate-100 font-semibold mt-0.5">{appliedDigest.weightKg.latest} kg</div>
                   </div>
                 )}
                 {(appliedDigest.workoutCount ?? 0) > 0 && (

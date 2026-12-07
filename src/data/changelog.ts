@@ -4,9 +4,16 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.4.6';
+export const APP_VERSION = '0.4.7';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.4.7',
+    date: '2026-12-07',
+    items: [
+      '补全日常个人健康基础档案提取：新增性别、年龄、身高、体脂率及近 90 天日均活动消耗（kcal），并持久化保存至本地快照'
+    ]
+  },
   {
     version: '0.4.6',
     date: '2026-12-07',

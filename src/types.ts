@@ -33,14 +33,23 @@ export interface HealthWorkoutRecord {
   minutes: number;
 }
 
+export interface HealthProfile {
+  sex?: string;
+  age?: number;
+  heightCm?: number;
+}
+
 export interface HealthRawSnapshot {
   id: 'health_90d';
   capturedAt: string;
   periodDays: number;
+  profile?: HealthProfile;
   dailySteps: Record<string, number>;
+  dailyActiveKcal?: Record<string, number>;
   dailySleepHours: Record<string, number>;
   dailyRestingHr: Record<string, number>;
   weights: { date: string; kg: number }[];
+  bodyFatPct?: { date: string; pct: number }[];
   workouts: HealthWorkoutRecord[];
 }
 
