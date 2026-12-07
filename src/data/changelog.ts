@@ -4,9 +4,17 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.4.5';
+export const APP_VERSION = '0.4.6';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.4.6',
+    date: '2026-12-07',
+    items: [
+      '解压提速：直接读取 ZIP 尾部索引定位主 XML 字节区间（跳过压缩包内其他无关文件），改用浏览器原生 C++ DecompressionStream("deflate-raw") 硬件加速解压（老环境自动回退 fflate）',
+      '扫描提速：XML 解析改为单次编译正则直奔 5 类目标标签，直接跳过 90%+ 无关健康采样记录'
+    ]
+  },
   {
     version: '0.4.5',
     date: '2026-12-07',
