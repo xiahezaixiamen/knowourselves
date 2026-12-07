@@ -8,6 +8,7 @@ import {
   HeartPulse,
   RefreshCw,
   Sparkles,
+  Trash2,
   X
 } from 'lucide-react';
 import type { HealthRawSnapshot } from '../types';
@@ -25,9 +26,16 @@ interface Props {
   savedSnapshot?: HealthRawSnapshot | null;
   onClose: () => void;
   onApplyDigest: (digest: HealthDigest, snapshot?: HealthRawSnapshot) => Promise<void>;
+  onDeleteSnapshot: () => Promise<void>;
 }
 
-export function HealthSyncModal({ open, savedSnapshot, onClose, onApplyDigest }: Props) {
+export function HealthSyncModal({
+  open,
+  savedSnapshot,
+  onClose,
+  onApplyDigest,
+  onDeleteSnapshot
+}: Props) {
   const [rawText, setRawText] = useState('');
   const [fileResult, setFileResult] = useState<{
     digest: HealthDigest;
@@ -39,6 +47,7 @@ export function HealthSyncModal({ open, savedSnapshot, onClose, onApplyDigest }:
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [clipboardTip, setClipboardTip] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteSnap, setConfirmDeleteSnap] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!open) return null;
@@ -148,12 +157,34 @@ export function HealthSyncModal({ open, savedSnapshot, onClose, onApplyDigest }:
                 {Object.keys(savedSnapshot.dailyRestingHr).length} 天心率、
                 {savedSnapshot.workouts.length} 次锻炼记录。后续升级算法可直接重算，无需重新导出压缩包。
               </div>
-              <button
-                onClick={handleReanalyzeSnapshot}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-medium active:scale-95 transition cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" /> 基于本地保留数据重新解析
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleReanalyzeSnapshot}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-medium active:scale-95 transition cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> 重新解析
+                </button>
+                {confirmDeleteSnap ? (
+                  <button
+                    onClick={async () => {
+                      await onDeleteSnapshot();
+                      setFileResult(null);
+                      setConfirmDeleteSnap(false);
+                    }}
+                    className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-medium active:scale-95 transition cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> 确认删除
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => setConfirmDeleteSnap(true)}
+                    className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-medium active:scale-95 transition cursor-pointer"
+                    title="删除本地保留的健康数据"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> 删除
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

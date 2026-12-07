@@ -9,12 +9,15 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
-  HeartPulse
+  HeartPulse,
+  Trash2
 } from 'lucide-react';
 import type { BackupPayload, CoreLink, CoreNode, HealthRawSnapshot, SceneId } from './types';
 import { APP_VERSION } from './data/changelog';
 import {
   bindLocalFolder,
+  clearAllLocalData,
+  deleteHealthSnapshot,
   exportBackupJson,
   getBoundFolderName,
   loadGraph,
@@ -107,6 +110,23 @@ export default function App() {
     await handleUpdateNode(updated);
     setSelectedId(updated.id);
     setDrawerOpen(true);
+  };
+
+  const handleDeleteHealthSnapshot = async () => {
+    await deleteHealthSnapshot();
+    setSavedSnapshot(null);
+  };
+
+  const handleClearAllLocal = async () => {
+    if (!window.confirm('确认清空全部本地数据（包含已保存的健康快照与节点修改）并恢复初始状态吗？')) {
+      return;
+    }
+    const { nodes: n, links: l } = await clearAllLocalData();
+    setNodes(n);
+    setLinks(l);
+    setSavedSnapshot(null);
+    setSelectedId('project');
+    setToolsOpen(false);
   };
 
   const handleExportJson = async () => {
@@ -301,6 +321,12 @@ export default function App() {
                   {boundFolder ? `已同步: ${boundFolder}` : '绑定本地目录'}
                 </button>
               )}
+              <button
+                onClick={handleClearAllLocal}
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-300 hover:bg-rose-500/20 active:scale-95 transition cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> 清空全部本地数据
+              </button>
             </div>
           </div>
         )}
@@ -357,6 +383,7 @@ export default function App() {
         savedSnapshot={savedSnapshot}
         onClose={() => setHealthOpen(false)}
         onApplyDigest={handleApplyHealthDigest}
+        onDeleteSnapshot={handleDeleteHealthSnapshot}
       />
     </div>
   );

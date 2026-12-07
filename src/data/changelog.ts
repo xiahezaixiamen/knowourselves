@@ -4,9 +4,17 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '0.4.1';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.4.1',
+    date: '2026-12-07',
+    items: [
+      '健康弹窗内新增「删除」本地保留的 90 天健康数据快照按钮（带二次确认，随时彻底清除）',
+      '底部工具浮层「本地数据」新增「清空全部本地数据」按钮，可一键重置本地数据库并恢复初始状态'
+    ]
+  },
   {
     version: '0.4.0',
     date: '2026-12-07',

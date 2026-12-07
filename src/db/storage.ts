@@ -66,6 +66,23 @@ export async function saveHealthSnapshot(snapshot: HealthRawSnapshot): Promise<v
   await syncToLocalFolder();
 }
 
+export async function deleteHealthSnapshot(): Promise<void> {
+  await db.healthSnapshots.delete('health_90d');
+  await syncToLocalFolder();
+}
+
+export async function clearAllLocalData(): Promise<{ nodes: CoreNode[]; links: CoreLink[] }> {
+  await db.transaction('rw', db.nodes, db.links, db.healthSnapshots, async () => {
+    await db.nodes.clear();
+    await db.links.clear();
+    await db.healthSnapshots.clear();
+    await db.nodes.bulkPut(SEED_NODES);
+    await db.links.bulkPut(SEED_LINKS);
+  });
+  await syncToLocalFolder();
+  return { nodes: SEED_NODES, links: SEED_LINKS };
+}
+
 export async function replaceAllData(payload: BackupPayload): Promise<void> {
   await db.transaction('rw', db.nodes, db.links, db.healthSnapshots, async () => {
     await db.nodes.clear();
