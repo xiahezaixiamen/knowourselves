@@ -4,9 +4,17 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.3.0';
+export const APP_VERSION = '0.3.1';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.3.1',
+    date: '2026-12-07',
+    items: [
+      '「iPhone 健康导入」升级为零配置方案：支持直接选择苹果「健康」导出的 export.zip 或 export.xml',
+      '内置纯前端流式解压与低内存 XML 扫描引擎，直接在手机本地提炼近 90 天步数、睡眠、静息心率、体重与锻炼基线，无需配置快捷指令'
+    ]
+  },
   {
     version: '0.3.0',
     date: '2026-12-07',

@@ -1,3 +1,5 @@
+import { Unzip, UnzipInflate } from 'fflate';
+
 export interface HealthMetricStat {
   avg?: number;
   min?: number;
@@ -279,3 +281,256 @@ export const SAMPLE_HEALTH_TEXT = `【步数】
 68.8, 68.5, 68.3, 68.1
 【锻炼】
 45, 30, 50, 40`;
+
+export interface ExportParseProgress {
+  percent: number;
+  scannedRecords: number;
+  stage: string;
+}
+
+function getAttr(tag: string, name: string): string | null {
+  const key = `${name}="`;
+  const idx = tag.indexOf(key);
+  if (idx === -1) return null;
+  const start = idx + key.length;
+  const end = tag.indexOf('"', start);
+  if (end === -1) return null;
+  return tag.slice(start, end);
+}
+
+function parseAppleDateMs(s: string): number {
+  // "2026-12-01 08:00:00 +0800" -> "2026-12-01T08:00:00+08:00"
+  if (s.length < 19) return NaN;
+  const iso = `${s.slice(0, 10)}T${s.slice(11, 19)}`;
+  return Date.parse(iso);
+}
+
+/**
+ * 流式解析 iPhone「健康」导出的 export.zip 或 export.xml，低内存占用、100% 本地完成。
+ */
+export async function parseHealthExportFile(
+  file: File,
+  onProgress?: (p: ExportParseProgress) => void
+): Promise<HealthDigest> {
+  const periodDays = 90;
+  const cutoffDate = new Date(Date.now() - periodDays * 86400 * 1000).toISOString().slice(0, 10);
+
+  const dailySteps = new Map<string, number>();
+  const dailySleepMin = new Map<string, number>();
+  const dailyHr = new Map<string, { sum: number; count: number }>();
+  const weights90: number[] = [];
+  let latestWeight: number | null = null;
+  let latestWeightDate = '';
+  let workoutCount = 0;
+  let workoutMinutes = 0;
+  let scannedRecords = 0;
+
+  const decoder = new TextDecoder('utf-8');
+  let carry = '';
+  let foundXml = false;
+
+  const processXmlChunk = (textChunk: string) => {
+    const buf = carry + textChunk;
+    let pos = 0;
+
+    while (true) {
+      const recIdx = buf.indexOf('<Record ', pos);
+      const wkIdx = buf.indexOf('<Workout ', pos);
+
+      let nextIdx = -1;
+      let isWorkout = false;
+      if (recIdx !== -1 && (wkIdx === -1 || recIdx < wkIdx)) {
+        nextIdx = recIdx;
+      } else if (wkIdx !== -1) {
+        nextIdx = wkIdx;
+        isWorkout = true;
+      }
+
+      if (nextIdx === -1) {
+        // 保留尾部可能截断的标签前缀
+        const tailLen = Math.min(buf.length - pos, 32);
+        carry = buf.slice(buf.length - tailLen);
+        break;
+      }
+
+      const endIdx = buf.indexOf('>', nextIdx);
+      if (endIdx === -1) {
+        carry = buf.slice(nextIdx);
+        break;
+      }
+
+      const tag = buf.slice(nextIdx, endIdx + 1);
+      pos = endIdx + 1;
+      scannedRecords += 1;
+
+      if (isWorkout) {
+        const startDate = getAttr(tag, 'startDate');
+        if (startDate && startDate.slice(0, 10) >= cutoffDate) {
+          const durStr = getAttr(tag, 'duration');
+          if (durStr) {
+            const dur = parseFloat(durStr);
+            if (Number.isFinite(dur) && dur > 0) {
+              const unit = getAttr(tag, 'durationUnit') || 'min';
+              const mins = unit === 's' ? dur / 60 : unit === 'hr' || unit === 'h' ? dur * 60 : dur;
+              workoutCount += 1;
+              workoutMinutes += mins;
+            }
+          }
+        }
+        continue;
+      }
+
+      const type = getAttr(tag, 'type');
+      if (!type) continue;
+
+      if (type === 'HKQuantityTypeIdentifierStepCount') {
+        const startDate = getAttr(tag, 'startDate');
+        if (!startDate) continue;
+        const day = startDate.slice(0, 10);
+        if (day < cutoffDate) continue;
+        const val = parseFloat(getAttr(tag, 'value') || '');
+        if (Number.isFinite(val) && val > 0) {
+          dailySteps.set(day, (dailySteps.get(day) || 0) + val);
+        }
+      } else if (type === 'HKQuantityTypeIdentifierRestingHeartRate') {
+        const startDate = getAttr(tag, 'startDate');
+        if (!startDate) continue;
+        const day = startDate.slice(0, 10);
+        if (day < cutoffDate) continue;
+        const val = parseFloat(getAttr(tag, 'value') || '');
+        if (Number.isFinite(val) && val > 0) {
+          const cur = dailyHr.get(day) || { sum: 0, count: 0 };
+          cur.sum += val;
+          cur.count += 1;
+          dailyHr.set(day, cur);
+        }
+      } else if (type === 'HKQuantityTypeIdentifierBodyMass') {
+        const startDate = getAttr(tag, 'startDate');
+        if (!startDate) continue;
+        const day = startDate.slice(0, 10);
+        let val = parseFloat(getAttr(tag, 'value') || '');
+        if (!Number.isFinite(val) || val <= 0) continue;
+        const unit = getAttr(tag, 'unit');
+        if (unit === 'lb') val = round1(val * 0.453592);
+        if (day >= latestWeightDate) {
+          latestWeightDate = day;
+          latestWeight = round1(val);
+        }
+        if (day >= cutoffDate) {
+          weights90.push(val);
+        }
+      } else if (type === 'HKCategoryTypeIdentifierSleepAnalysis') {
+        const val = getAttr(tag, 'value') || '';
+        // 只统计真正入睡状态，排除仅“卧床(InBed)”与“清醒(Awake)”
+        if (!val.includes('Asleep')) continue;
+        const startDate = getAttr(tag, 'startDate');
+        const endDate = getAttr(tag, 'endDate');
+        if (!startDate || !endDate) continue;
+        const day = endDate.slice(0, 10);
+        if (day < cutoffDate) continue;
+        const ms = parseAppleDateMs(endDate) - parseAppleDateMs(startDate);
+        if (Number.isFinite(ms) && ms > 0 && ms < 18 * 3600 * 1000) {
+          dailySleepMin.set(day, (dailySleepMin.get(day) || 0) + ms / 60000);
+        }
+      }
+    }
+  };
+
+  const isZip = file.name.toLowerCase().endsWith('.zip') || file.type.includes('zip');
+  const totalBytes = Math.max(1, file.size);
+  let readBytes = 0;
+
+  if (isZip) {
+    const unzipper = new Unzip((stream) => {
+      const lower = stream.name.toLowerCase();
+      if (lower.endsWith('export.xml') && !lower.endsWith('export_cda.xml')) {
+        foundXml = true;
+        stream.ondata = (err, data, final) => {
+          if (err) throw err;
+          if (data && data.length > 0) {
+            processXmlChunk(decoder.decode(data, { stream: !final }));
+          } else if (final) {
+            processXmlChunk(decoder.decode());
+          }
+        };
+        stream.start();
+      }
+    });
+    unzipper.register(UnzipInflate);
+
+    const reader = file.stream().getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        unzipper.push(new Uint8Array(0), true);
+        break;
+      }
+      if (value) {
+        readBytes += value.byteLength;
+        unzipper.push(value, false);
+        onProgress?.({
+          percent: Math.min(99, Math.round((readBytes / totalBytes) * 100)),
+          scannedRecords,
+          stage: foundXml ? '正在流式解析健康记录...' : '正在定位 export.xml...'
+        });
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+  } else {
+    foundXml = true;
+    const reader = file.stream().getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        processXmlChunk(decoder.decode());
+        break;
+      }
+      if (value) {
+        readBytes += value.byteLength;
+        processXmlChunk(decoder.decode(value, { stream: true }));
+        onProgress?.({
+          percent: Math.min(99, Math.round((readBytes / totalBytes) * 100)),
+          scannedRecords,
+          stage: '正在流式解析 export.xml...'
+        });
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+  }
+
+  if (!foundXml) {
+    throw new Error('压缩包中未找到 export.xml，请确认选择的是 iPhone「健康」导出的 export.zip');
+  }
+
+  const stepsArr = Array.from(dailySteps.values());
+  const sleepArr = Array.from(dailySleepMin.values())
+    .map((m) => round1(m / 60))
+    .filter((h) => h >= 0.5 && h <= 18);
+  const hrArr = Array.from(dailyHr.values()).map((v) => round1(v.sum / v.count));
+  const finalWeights = weights90.length > 0 ? weights90 : latestWeight ? [latestWeight] : [];
+
+  const steps = calcStat(stepsArr, '步');
+  const sleepHours = calcStat(sleepArr, 'h');
+  const restingHr = calcStat(hrArr, 'bpm');
+  const weightKg = calcStat(finalWeights, 'kg');
+
+  if (!steps && !sleepHours && !restingHr && !weightKg && workoutCount === 0) {
+    throw new Error('已扫描文件，但近 90 天内未找到步数、睡眠、心率、体重或锻炼记录');
+  }
+
+  onProgress?.({
+    percent: 100,
+    scannedRecords,
+    stage: '解析完成'
+  });
+
+  return buildDigest({
+    periodDays,
+    steps,
+    sleepHours,
+    restingHr,
+    weightKg,
+    workoutCount: workoutCount || undefined,
+    workoutMinutes: workoutMinutes || undefined
+  });
+}
