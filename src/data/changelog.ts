@@ -4,9 +4,17 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.2.2';
+export const APP_VERSION = '0.2.3';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.2.3',
+    date: '2026-12-07',
+    items: [
+      '「编译通路」更名为更直白的「打包给 AI」',
+      '重构手机端布局：去掉顶部厚重模糊卡片，场景切换移至底部大拇指顺手区，顶部视野更通透清晰'
+    ]
+  },
   {
     version: '0.2.2',
     date: '2026-12-07',

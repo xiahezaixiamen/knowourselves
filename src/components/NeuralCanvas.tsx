@@ -528,8 +528,8 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
     <>
       <canvas ref={canvasRef} className="w-full h-full" />
 
-      {/* 缩放与复位控制条（手机/电脑通用，适配底部安全区） */}
-      <div className="fixed bottom-[max(18px,calc(env(safe-area-inset-bottom)+10px))] right-3 sm:right-4 z-10 glass-panel px-1.5 py-1 rounded-xl border border-slate-700/60 flex items-center gap-1 text-xs text-slate-300">
+      {/* 缩放与复位控制条（手机端位于场景切换条上方右侧，桌面端位于右下角） */}
+      <div className="fixed bottom-[max(74px,calc(env(safe-area-inset-bottom)+64px))] sm:bottom-4 right-3 sm:right-4 z-10 glass-panel px-1.5 py-1 rounded-xl border border-slate-700/60 flex items-center gap-1 text-xs text-slate-300">
         <button
           onClick={() => zoomAt(1 / 1.2, stateRef.current.width / 2, stateRef.current.height / 2)}
           className="p-1.5 rounded-lg hover:bg-slate-800 hover:text-slate-100 active:scale-95 transition cursor-pointer"

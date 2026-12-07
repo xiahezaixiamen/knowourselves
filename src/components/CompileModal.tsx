@@ -39,9 +39,9 @@ export function CompileModal({ open, nodes, scene, onClose }: Props) {
       <div className="w-full max-w-2xl max-h-[82vh] flex flex-col rounded-2xl bg-slate-900 border border-slate-700/70 overflow-hidden shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-800">
           <div>
-            <h2 className="text-sm font-semibold text-slate-100">神经通路 · AI 上下文编译包</h2>
+            <h2 className="text-sm font-semibold text-slate-100">打包给 AI · 个人上下文</h2>
             <p className="text-xs text-slate-400">
-              已激活 {activeCount} 个核心神经元 · 约 {markdown.length} 字符（纯本地编译）
+              已打包 {activeCount} 个核心节点 · 约 {markdown.length} 字符（纯本地生成）
             </p>
           </div>
           <div className="flex items-center gap-2">
