@@ -105,8 +105,8 @@ export default function App() {
         onSelectNode={handleSelectNode}
       />
 
-      {/* 顶部极简透明栏（无厚重模糊盒子，不遮挡画布） */}
-      <header className="fixed top-[max(10px,env(safe-area-inset-top))] left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 flex items-center justify-between gap-2 pointer-events-none">
+      {/* 顶部极简透明栏（手机端预留足够顶部距离，避开 iOS 顶部边缘系统模糊区） */}
+      <header className="fixed top-[calc(env(safe-area-inset-top,0px)+36px)] left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 flex items-center justify-between gap-2 pointer-events-none">
         <div className="pointer-events-auto flex items-center gap-2 min-w-0 py-1">
           <div className="relative flex h-2.5 w-2.5 shrink-0">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75" />

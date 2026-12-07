@@ -4,9 +4,16 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.2.3';
+export const APP_VERSION = '0.2.4';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.2.4',
+    date: '2026-12-07',
+    items: [
+      '加大手机端顶部栏与屏幕边缘的间距（safe-area-inset-top + 36px），彻底避开 iOS 顶部系统边缘模糊区，保证标题与「打包给 AI」按钮清晰锐利'
+    ]
+  },
   {
     version: '0.2.3',
     date: '2026-12-07',
