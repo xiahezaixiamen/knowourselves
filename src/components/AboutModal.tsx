@@ -157,8 +157,8 @@ export function AboutModal({ open, onClose }: Props) {
           </div>
 
           <div className="space-y-3">
-            <div className="text-xs font-medium text-slate-400">版本更新记录</div>
-            {CHANGELOG.map((entry, idx) => (
+            <div className="text-xs font-medium text-slate-400">版本更新记录（最近 5 个版本）</div>
+            {CHANGELOG.slice(0, 5).map((entry, idx) => (
               <div
                 key={entry.version}
                 className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/50 space-y-2"

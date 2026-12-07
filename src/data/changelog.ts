@@ -4,9 +4,16 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.4.9';
+export const APP_VERSION = '0.4.10';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.4.10',
+    date: '2026-12-07',
+    items: [
+      '精简「关于与更新」弹窗的版本更新记录，仅展示最近 5 个版本'
+    ]
+  },
   {
     version: '0.4.9',
     date: '2026-12-07',
