@@ -63,7 +63,7 @@ export async function replaceAllData(payload: BackupPayload): Promise<void> {
 
 export function buildCompiledMarkdown(nodes: CoreNode[], scene: SceneId): string {
   const activeNodes = nodes.filter((n) => n.scenes.includes(scene));
-  const sceneLabel = scene === 'all' ? '全脑激活' : scene === 'dev' ? '写代码通路' : '生活顾问通路';
+  const sceneLabel = scene === 'all' ? '全脑激活' : scene === 'dev' ? '工程通路' : '生活顾问';
   return [
     `# 个人上下文（激活通路：${sceneLabel}）`,
     `> 由 KnowOurselves 本地编译 · 仅包含已激活神经节点`,

@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import type { CoreLink, CoreNode, SceneId } from '../types';
 
 interface Props {
@@ -42,8 +43,13 @@ interface Pulse {
   isSource: boolean;
 }
 
+const MIN_SCALE = 0.45;
+const MAX_SCALE = 2.6;
+
 export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNode }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [zoomPercent, setZoomPercent] = useState(100);
+
   const stateRef = useRef({
     activeScene,
     selectedId,
@@ -52,7 +58,12 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
     sourceNodes: [] as SimSourceNode[],
     pulses: [] as Pulse[],
     hovered: null as SimCoreNode | SimSourceNode | null,
-    dragging: null as SimCoreNode | null,
+    draggingNode: null as SimCoreNode | null,
+    panning: false,
+    panStart: { x: 0, y: 0, camX: 0, camY: 0 },
+    pointers: new Map<number, { x: number; y: number }>(),
+    pinchStart: null as null | { dist: number; scale: number; midX: number; midY: number; camX: number; camY: number },
+    cam: { x: 0, y: 0, scale: 1 },
     width: 0,
     height: 0
   });
@@ -61,18 +72,45 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
   stateRef.current.selectedId = selectedId;
   stateRef.current.onSelectNode = onSelectNode;
 
-  // 当 nodes / links 数据变化时重建图谱运行态（保留已拖拽位置）
+  const clampScale = (v: number) => Math.max(MIN_SCALE, Math.min(MAX_SCALE, v));
+
+  const zoomAt = (factor: number, cx: number, cy: number) => {
+    const s = stateRef.current;
+    const nextScale = clampScale(s.cam.scale * factor);
+    const ratio = nextScale / s.cam.scale;
+    s.cam.x = cx - (cx - s.cam.x) * ratio;
+    s.cam.y = cy - (cy - s.cam.y) * ratio;
+    s.cam.scale = nextScale;
+    setZoomPercent(Math.round(nextScale * 100));
+  };
+
+  const resetCamera = () => {
+    const s = stateRef.current;
+    s.cam.x = 0;
+    s.cam.y = 0;
+    s.cam.scale = 1;
+    setZoomPercent(100);
+  };
+
+  // 重建图谱节点（保留已拖拽位置）
   useEffect(() => {
     const s = stateRef.current;
     const prevPositions = new Map(s.coreNodes.map((n) => [n.id, { baseX: n.baseX, baseY: n.baseY }]));
     const w = s.width || window.innerWidth;
     const h = s.height || window.innerHeight;
-    const usableW = w >= 640 ? w - 380 : w;
+    const isMobile = w < 640;
+    const usableW = isMobile ? w : w - 380;
 
     s.coreNodes = nodes.map((d, i) => {
       const prev = prevPositions.get(d.id);
-      const baseX = prev ? prev.baseX : Math.max(80, Math.min(usableW - 60, d.rx * usableW + 30));
-      const baseY = prev ? prev.baseY : Math.max(110, Math.min(h - 70, d.ry * h));
+      const defaultX = isMobile
+        ? Math.max(54, Math.min(w - 54, (d.rx - 0.15) / 0.42 * (w - 108) + 54))
+        : Math.max(80, Math.min(usableW - 60, d.rx * usableW + 30));
+      const defaultY = isMobile
+        ? Math.max(135, Math.min(h - 110, d.ry * (h - 140) + 75))
+        : Math.max(110, Math.min(h - 70, d.ry * h));
+      const baseX = prev ? prev.baseX : defaultX;
+      const baseY = prev ? prev.baseY : defaultY;
       return {
         ...d,
         isCore: true,
@@ -81,7 +119,7 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
         x: baseX,
         y: baseY,
         phase: i * 1.3,
-        r: 13
+        r: isMobile ? 14 : 13
       };
     });
 
@@ -89,7 +127,7 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
     s.coreNodes.forEach((cn, ci) => {
       cn.sources.forEach((src, si) => {
         const angle = ci * 1.1 + (si % 2 === 0 ? -2.2 : 2.3) + si * 0.85;
-        const dist = 76 + (si % 2) * 24;
+        const dist = isMobile ? 60 + (si % 2) * 18 : 76 + (si % 2) * 24;
         sources.push({
           id: `${cn.id}__${src.id}`,
           type: src.type,
@@ -136,6 +174,11 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
+    const screenToWorld = (sx: number, sy: number) => ({
+      x: (sx - s.cam.x) / s.cam.scale,
+      y: (sy - s.cam.y) / s.cam.scale
+    });
+
     const isActive = (node: SimCoreNode | SimSourceNode) => {
       if (node.isCore) return node.scenes.includes(s.activeScene);
       const p = s.coreNodes.find((c) => c.id === node.parentId);
@@ -144,14 +187,16 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
 
     const draw = (time: number) => {
       const t = time * 0.001;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, s.width, s.height);
 
-      // 微弱星云背景光晕
+      // 星云背景光晕（屏幕空间）
       const bgGrad = ctx.createRadialGradient(
-        s.width * 0.35,
+        s.width * 0.4,
         s.height * 0.45,
         20,
-        s.width * 0.35,
+        s.width * 0.4,
         s.height * 0.45,
         Math.max(s.width, s.height) * 0.65
       );
@@ -161,9 +206,14 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, s.width, s.height);
 
+      // 应用相机缩放与平移变换
+      ctx.save();
+      ctx.translate(s.cam.x, s.cam.y);
+      ctx.scale(s.cam.scale, s.cam.scale);
+
       // 呼吸漂浮
       s.coreNodes.forEach((n) => {
-        if (s.dragging !== n) {
+        if (s.draggingNode !== n) {
           n.x = n.baseX + Math.sin(t * 0.8 + n.phase) * 5;
           n.y = n.baseY + Math.cos(t * 0.65 + n.phase) * 5;
         }
@@ -311,58 +361,134 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
         ctx.fillText(n.label, n.x, n.y + n.r + 19);
       });
 
+      ctx.restore();
       ctx.globalAlpha = 1;
       rafId = requestAnimationFrame(draw);
     };
 
-    const getHitNode = (mx: number, my: number): SimCoreNode | SimSourceNode | null => {
+    const getHitNode = (wx: number, wy: number): SimCoreNode | SimSourceNode | null => {
+      const hitPad = 18 / Math.max(0.7, s.cam.scale);
       for (const n of s.coreNodes) {
-        if (Math.hypot(mx - n.x, my - n.y) <= n.r + 14) return n;
+        if (Math.hypot(wx - n.x, wy - n.y) <= n.r + hitPad) return n;
       }
       for (const sn of s.sourceNodes) {
-        if (Math.hypot(mx - sn.x, my - sn.y) <= sn.r + 10) return sn;
+        if (Math.hypot(wx - sn.x, wy - sn.y) <= sn.r + hitPad * 0.75) return sn;
       }
       return null;
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      canvas.setPointerCapture(e.pointerId);
       const rect = canvas.getBoundingClientRect();
-      const hit = getHitNode(e.clientX - rect.left, e.clientY - rect.top);
-      if (!hit) return;
-      if (hit.isCore) {
-        s.dragging = hit;
-        s.onSelectNode(hit.id);
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      s.pointers.set(e.pointerId, { x: sx, y: sy });
+
+      // 双指捏合缩放开始
+      if (s.pointers.size === 2) {
+        const [p1, p2] = Array.from(s.pointers.values());
+        s.draggingNode = null;
+        s.panning = false;
+        s.pinchStart = {
+          dist: Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1,
+          scale: s.cam.scale,
+          midX: (p1.x + p2.x) / 2,
+          midY: (p1.y + p2.y) / 2,
+          camX: s.cam.x,
+          camY: s.cam.y
+        };
+        return;
+      }
+
+      const wPos = screenToWorld(sx, sy);
+      const hit = getHitNode(wPos.x, wPos.y);
+      if (hit) {
+        if (hit.isCore) {
+          s.draggingNode = hit;
+          s.onSelectNode(hit.id);
+        } else {
+          s.onSelectNode(hit.parentId);
+        }
       } else {
-        s.onSelectNode(hit.parentId);
+        s.panning = true;
+        s.panStart = { x: sx, y: sy, camX: s.cam.x, camY: s.cam.y };
+        canvas.style.cursor = 'grabbing';
       }
     };
 
     const onPointerMove = (e: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      if (s.dragging) {
-        s.dragging.baseX = mx;
-        s.dragging.baseY = my;
-        s.dragging.x = mx;
-        s.dragging.y = my;
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+
+      if (s.pointers.has(e.pointerId)) {
+        s.pointers.set(e.pointerId, { x: sx, y: sy });
+      }
+
+      // 双指捏合缩放中
+      if (s.pointers.size === 2 && s.pinchStart) {
+        const [p1, p2] = Array.from(s.pointers.values());
+        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
+        const midX = (p1.x + p2.x) / 2;
+        const midY = (p1.y + p2.y) / 2;
+        const nextScale = clampScale(s.pinchStart.scale * (dist / s.pinchStart.dist));
+        const ratio = nextScale / s.pinchStart.scale;
+        s.cam.x = midX - (s.pinchStart.midX - s.pinchStart.camX) * ratio;
+        s.cam.y = midY - (s.pinchStart.midY - s.pinchStart.camY) * ratio;
+        s.cam.scale = nextScale;
+        setZoomPercent(Math.round(nextScale * 100));
+        return;
+      }
+
+      if (s.draggingNode) {
+        const wPos = screenToWorld(sx, sy);
+        s.draggingNode.baseX = wPos.x;
+        s.draggingNode.baseY = wPos.y;
+        s.draggingNode.x = wPos.x;
+        s.draggingNode.y = wPos.y;
         canvas.style.cursor = 'grabbing';
         return;
       }
-      s.hovered = getHitNode(mx, my);
-      canvas.style.cursor = s.hovered ? 'pointer' : 'default';
+
+      if (s.panning) {
+        s.cam.x = s.panStart.camX + (sx - s.panStart.x);
+        s.cam.y = s.panStart.camY + (sy - s.panStart.y);
+        return;
+      }
+
+      const wPos = screenToWorld(sx, sy);
+      s.hovered = getHitNode(wPos.x, wPos.y);
+      canvas.style.cursor = s.hovered ? 'pointer' : 'grab';
     };
 
-    const onPointerUp = () => {
-      s.dragging = null;
-      canvas.style.cursor = s.hovered ? 'pointer' : 'default';
+    const onPointerUp = (e: PointerEvent) => {
+      s.pointers.delete(e.pointerId);
+      if (s.pointers.size < 2) {
+        s.pinchStart = null;
+      }
+      if (s.pointers.size === 0) {
+        s.draggingNode = null;
+        s.panning = false;
+        canvas.style.cursor = s.hovered ? 'pointer' : 'grab';
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      zoomAt(factor, sx, sy);
     };
 
     resize();
     window.addEventListener('resize', resize);
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
     rafId = requestAnimationFrame(draw);
 
     return () => {
@@ -370,9 +496,45 @@ export function NeuralCanvas({ nodes, links, activeScene, selectedId, onSelectNo
       window.removeEventListener('resize', resize);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('wheel', onWheel);
     };
   }, [links]);
 
-  return <canvas ref={canvasRef} className="w-full h-full" />;
+  return (
+    <>
+      <canvas ref={canvasRef} className="w-full h-full" />
+
+      {/* 缩放与复位控制条（手机/电脑通用） */}
+      <div className="fixed bottom-3.5 right-3 sm:right-4 z-10 glass-panel px-1.5 py-1 rounded-xl border border-slate-700/60 flex items-center gap-1 text-xs text-slate-300">
+        <button
+          onClick={() => zoomAt(1 / 1.2, stateRef.current.width / 2, stateRef.current.height / 2)}
+          className="p-1.5 rounded-lg hover:bg-slate-800 hover:text-slate-100 active:scale-95 transition cursor-pointer"
+          aria-label="缩小画布"
+          title="缩小"
+        >
+          <ZoomOut className="w-3.5 h-3.5" />
+        </button>
+        <span className="font-mono text-[11px] min-w-[38px] text-center text-slate-400">{zoomPercent}%</span>
+        <button
+          onClick={() => zoomAt(1.2, stateRef.current.width / 2, stateRef.current.height / 2)}
+          className="p-1.5 rounded-lg hover:bg-slate-800 hover:text-slate-100 active:scale-95 transition cursor-pointer"
+          aria-label="放大画布"
+          title="放大"
+        >
+          <ZoomIn className="w-3.5 h-3.5" />
+        </button>
+        <div className="w-px h-3.5 bg-slate-700" />
+        <button
+          onClick={resetCamera}
+          className="p-1.5 rounded-lg hover:bg-slate-800 hover:text-sky-300 active:scale-95 transition cursor-pointer"
+          aria-label="复位视角"
+          title="复位视角"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </>
+  );
 }
