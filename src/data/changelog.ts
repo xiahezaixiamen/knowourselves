@@ -4,9 +4,17 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.3.2';
+export const APP_VERSION = '0.3.3';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.3.3',
+    date: '2026-12-07',
+    items: [
+      '升级健康第二层本地洞察：自动拆解运动项目构成（力量/骑行/跑步等）、锻炼黄金时段、每周频次、近 14 天活动趋势、工作日/周末差异及睡眠置信度标注',
+      '优化快捷指令回调体验：通过 #health-paste 返回时顶部显示显眼反馈横幅引导读取剪贴板'
+    ]
+  },
   {
     version: '0.3.2',
     date: '2026-12-07',

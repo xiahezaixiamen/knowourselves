@@ -18,12 +18,45 @@ export interface HealthDigest {
   weightKg?: HealthMetricStat;
   workoutCount?: number;
   workoutMinutes?: number;
+  insights?: string[];
   summaryLine: string;
   rawReport: string;
 }
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
+}
+
+const WORKOUT_NAME_MAP: Record<string, string> = {
+  HKWorkoutActivityTypeTraditionalStrengthTraining: '力量训练',
+  HKWorkoutActivityTypeFunctionalStrengthTraining: '功能性力量',
+  HKWorkoutActivityTypeCycling: '骑行',
+  HKWorkoutActivityTypeRunning: '跑步',
+  HKWorkoutActivityTypeWalking: '步行',
+  HKWorkoutActivityTypeSwimming: '游泳',
+  HKWorkoutActivityTypeHiking: '徒步',
+  HKWorkoutActivityTypeYoga: '瑜伽',
+  HKWorkoutActivityTypeHighIntensityIntervalTraining: 'HIIT',
+  HKWorkoutActivityTypeCoreTraining: '核心训练',
+  HKWorkoutActivityTypeElliptical: '椭圆机',
+  HKWorkoutActivityTypeRowing: '划船机',
+  HKWorkoutActivityTypeBadminton: '羽毛球',
+  HKWorkoutActivityTypeBasketball: '篮球'
+};
+
+function mapWorkoutType(raw: string | null): string {
+  if (!raw) return '其他运动';
+  if (WORKOUT_NAME_MAP[raw]) return WORKOUT_NAME_MAP[raw];
+  const short = raw.replace('HKWorkoutActivityType', '');
+  return short || '其他运动';
+}
+
+function getTimeBucket(hour: number): string {
+  if (hour >= 5 && hour < 9) return '清晨(5-9点)';
+  if (hour >= 9 && hour < 12) return '上午(9-12点)';
+  if (hour >= 12 && hour < 18) return '下午(12-18点)';
+  if (hour >= 18 && hour < 22) return '晚间(18-22点)';
+  return '深夜(22点后)';
 }
 
 function calcStat(values: number[], unit: string): HealthMetricStat | undefined {
@@ -77,6 +110,7 @@ function buildDigest(partial: {
   weightKg?: HealthMetricStat;
   workoutCount?: number;
   workoutMinutes?: number;
+  insights?: string[];
 }): HealthDigest {
   const now = new Date();
   const syncedAt = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
@@ -90,14 +124,15 @@ function buildDigest(partial: {
     const s = partial.steps;
     parts.push(`日均步数 ${Math.round(s.avg ?? 0)}`);
     reportLines.push(
-      `• 步数：日均 ${Math.round(s.avg ?? 0)} 步（区间 ${Math.round(s.min ?? 0)}~${Math.round(s.max ?? 0)}，共 ${s.count} 条记录）`
+      `• 步数：日均 ${Math.round(s.avg ?? 0)} 步（区间 ${Math.round(s.min ?? 0)}~${Math.round(s.max ?? 0)}，共 ${s.count} 天）`
     );
   }
   if (partial.sleepHours) {
     const sl = partial.sleepHours;
-    parts.push(`平均睡眠 ${sl.avg}h`);
+    const lowConfidence = sl.count < 7 ? `（仅 ${sl.count} 天样本，参考性有限）` : '';
+    parts.push(`平均睡眠 ${sl.avg}h${lowConfidence}`);
     reportLines.push(
-      `• 睡眠：平均 ${sl.avg} 小时/晚（区间 ${sl.min}~${sl.max}h，共 ${sl.count} 条记录）`
+      `• 睡眠：平均 ${sl.avg} 小时/晚${lowConfidence}（区间 ${sl.min}~${sl.max}h，共 ${sl.count} 天）`
     );
   }
   if (partial.restingHr) {
@@ -117,13 +152,24 @@ function buildDigest(partial: {
   if ((partial.workoutCount ?? 0) > 0 || (partial.workoutMinutes ?? 0) > 0) {
     const wc = partial.workoutCount ?? 0;
     const wm = Math.round(partial.workoutMinutes ?? 0);
-    parts.push(`锻炼 ${wc} 次/${wm} 分钟`);
-    reportLines.push(`• 体能锻炼：共 ${wc} 次，累计 ${wm} 分钟`);
+    const perWeek = round1(wc / (partial.periodDays / 7));
+    parts.push(`锻炼 ${wc} 次/${wm} 分钟（约 ${perWeek} 次/周）`);
+    reportLines.push(`• 体能锻炼：共 ${wc} 次，累计 ${wm} 分钟（约 ${perWeek} 次/周）`);
   }
+
+  if (partial.insights && partial.insights.length > 0) {
+    reportLines.push('• 行为与趋势洞察：');
+    for (const item of partial.insights) {
+      reportLines.push(`  - ${item}`);
+    }
+  }
+
+  const insightText =
+    partial.insights && partial.insights.length > 0 ? ` 特征：${partial.insights.join('；')}。` : '';
 
   const summaryLine =
     parts.length > 0
-      ? `iPhone 健康（近 ${partial.periodDays} 天）：${parts.join('，')}。`
+      ? `iPhone 健康（近 ${partial.periodDays} 天）：${parts.join('，')}。${insightText}`
       : `iPhone 健康（近 ${partial.periodDays} 天）：已同步原始记录。`;
 
   return {
@@ -314,11 +360,14 @@ export async function parseHealthExportFile(
 ): Promise<HealthDigest> {
   const periodDays = 90;
   const cutoffDate = new Date(Date.now() - periodDays * 86400 * 1000).toISOString().slice(0, 10);
+  const recent14Date = new Date(Date.now() - 14 * 86400 * 1000).toISOString().slice(0, 10);
 
   const dailySteps = new Map<string, number>();
   const dailySleepMin = new Map<string, number>();
   const dailyHr = new Map<string, { sum: number; count: number }>();
   const weights90: number[] = [];
+  const workoutTypes = new Map<string, number>();
+  const workoutBuckets = new Map<string, number>();
   let latestWeight: number | null = null;
   let latestWeightDate = '';
   let workoutCount = 0;
@@ -374,6 +423,13 @@ export async function parseHealthExportFile(
               const mins = unit === 's' ? dur / 60 : unit === 'hr' || unit === 'h' ? dur * 60 : dur;
               workoutCount += 1;
               workoutMinutes += mins;
+              const actName = mapWorkoutType(getAttr(tag, 'workoutActivityType'));
+              workoutTypes.set(actName, (workoutTypes.get(actName) || 0) + 1);
+              const hour = parseInt(startDate.slice(11, 13), 10);
+              if (Number.isFinite(hour)) {
+                const bucket = getTimeBucket(hour);
+                workoutBuckets.set(bucket, (workoutBuckets.get(bucket) || 0) + 1);
+              }
             }
           }
         }
@@ -529,6 +585,74 @@ export async function parseHealthExportFile(
     stage: '解析完成'
   });
 
+  // 提炼第二层高价值行为与趋势洞察
+  const insights: string[] = [];
+
+  if (workoutCount > 0) {
+    const topTypes = Array.from(workoutTypes.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([name, cnt]) => `${name} ${cnt}次(${Math.round((cnt / workoutCount) * 100)}%)`);
+    if (topTypes.length > 0) {
+      insights.push(`运动构成以 ${topTypes.join('、')} 为主，单次均长 ${Math.round(workoutMinutes / workoutCount)} 分钟`);
+    }
+    const topBucket = Array.from(workoutBuckets.entries()).sort((a, b) => b[1] - a[1])[0];
+    if (topBucket) {
+      insights.push(`偏好${topBucket[0]}锻炼（占 ${Math.round((topBucket[1] / workoutCount) * 100)}%）`);
+    }
+  }
+
+  if (dailySteps.size >= 14) {
+    let recentSum = 0;
+    let recentCnt = 0;
+    let prevSum = 0;
+    let prevCnt = 0;
+    let wdSum = 0;
+    let wdCnt = 0;
+    let weSum = 0;
+    let weCnt = 0;
+
+    for (const [day, val] of dailySteps.entries()) {
+      if (day >= recent14Date) {
+        recentSum += val;
+        recentCnt += 1;
+      } else {
+        prevSum += val;
+        prevCnt += 1;
+      }
+      const dow = new Date(`${day}T12:00:00`).getDay();
+      if (dow === 0 || dow === 6) {
+        weSum += val;
+        weCnt += 1;
+      } else {
+        wdSum += val;
+        wdCnt += 1;
+      }
+    }
+
+    if (recentCnt >= 5 && prevCnt >= 10) {
+      const rAvg = recentSum / recentCnt;
+      const pAvg = prevSum / prevCnt;
+      const pct = Math.round(((rAvg - pAvg) / Math.max(1, pAvg)) * 100);
+      if (Math.abs(pct) >= 10) {
+        insights.push(`近 14 天日均步数较前期${pct > 0 ? '提升' : '下降'} ${Math.abs(pct)}%`);
+      }
+    }
+
+    if (wdCnt >= 5 && weCnt >= 2) {
+      const wdAvg = Math.round(wdSum / wdCnt);
+      const weAvg = Math.round(weSum / weCnt);
+      const diffPct = Math.round(((weAvg - wdAvg) / Math.max(1, wdAvg)) * 100);
+      if (Math.abs(diffPct) >= 15) {
+        insights.push(
+          diffPct > 0
+            ? `周末活动量(${weAvg}步)明显高于工作日(${wdAvg}步)`
+            : `工作日活动量(${wdAvg}步)高于周末(${weAvg}步)`
+        );
+      }
+    }
+  }
+
   return buildDigest({
     periodDays,
     steps,
@@ -536,6 +660,7 @@ export async function parseHealthExportFile(
     restingHr,
     weightKg,
     workoutCount: workoutCount || undefined,
-    workoutMinutes: workoutMinutes || undefined
+    workoutMinutes: workoutMinutes || undefined,
+    insights: insights.length > 0 ? insights : undefined
   });
 }

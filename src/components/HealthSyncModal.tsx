@@ -152,6 +152,12 @@ export function HealthSyncModal({
 
         {/* 主体内容 */}
         <div className="p-5 overflow-y-auto space-y-4 text-xs">
+          {autoHintFromShortcut && (
+            <div className="rounded-xl bg-sky-500/15 border border-sky-500/40 px-3.5 py-2.5 text-sky-200 text-xs font-medium">
+              已收到快捷指令回调！请点下方「读取剪贴板」完成解析与写入。
+            </div>
+          )}
+
           {/* 入口 1：快捷指令一键同步 */}
           <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -260,6 +266,13 @@ export function HealthSyncModal({
                   </div>
                 )}
               </div>
+              {activeDigest.insights && activeDigest.insights.length > 0 && (
+                <div className="pt-2 border-t border-slate-800/80 space-y-1 text-[11px] text-sky-200">
+                  {activeDigest.insights.map((line, i) => (
+                    <div key={i}>• {line}</div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
