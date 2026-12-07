@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardPaste,
+  ExternalLink,
   FileArchive,
   HeartPulse,
   Sparkles,
@@ -24,6 +25,8 @@ interface Props {
   onClose: () => void;
   onApplyDigest: (digest: HealthDigest) => Promise<void>;
 }
+
+const SHORTCUT_NAME = 'KnowOurselves健康同步';
 
 export function HealthSyncModal({
   open,
@@ -64,6 +67,10 @@ export function HealthSyncModal({
 
   const textDigest = rawText.trim() ? parseHealthInput(rawText) : null;
   const activeDigest = fileDigest || textDigest;
+
+  const handleLaunchShortcut = () => {
+    window.location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT_NAME)}`;
+  };
 
   const handleSelectExportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -145,24 +152,34 @@ export function HealthSyncModal({
 
         {/* 主体内容 */}
         <div className="p-5 overflow-y-auto space-y-4 text-xs">
-          {/* 主入口：零配置直接选择 export.zip / export.xml */}
-          <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-4 space-y-3">
+          {/* 入口 1：快捷指令一键同步 */}
+          <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-100 font-medium">零配置 · 本地流式解析导出包</span>
-              <span className="text-[11px] text-emerald-400">100% 离线不上传</span>
+              <span className="text-slate-100 font-medium">方式一 · 快捷指令 1 秒同步</span>
+              <span className="text-[11px] text-sky-400">日常推荐</span>
             </div>
+            <button
+              onClick={handleLaunchShortcut}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-white font-medium active:scale-95 hover:opacity-90 transition cursor-pointer shadow-lg"
+            >
+              <ExternalLink className="w-4 h-4" />
+              拉起「{SHORTCUT_NAME}」快捷指令
+            </button>
+          </div>
 
-            <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-400 leading-relaxed">
-              <li>打开 iPhone「健康」App → 右上角头像 → 拉到底点「导出所有健康数据」</li>
-              <li>存储到「文件」后，点下方按钮直接选中 <code className="text-sky-300">export.zip</code></li>
-            </ol>
+          {/* 入口 2：零配置直接选择 export.zip / export.xml */}
+          <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-100 font-medium">方式二 · 零配置解析导出压缩包</span>
+              <span className="text-[11px] text-emerald-400">100% 离线</span>
+            </div>
 
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={parsing}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 text-white font-medium active:scale-95 hover:opacity-90 disabled:opacity-50 transition cursor-pointer shadow-lg"
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-medium active:scale-95 disabled:opacity-50 transition cursor-pointer"
             >
-              <FileArchive className="w-4 h-4" />
+              <FileArchive className="w-4 h-4 text-rose-400" />
               {parsing ? '正在流式解析中...' : '选择 export.zip 或 export.xml'}
             </button>
 

@@ -443,7 +443,12 @@ export async function parseHealthExportFile(
   if (isZip) {
     const unzipper = new Unzip((stream) => {
       const lower = stream.name.toLowerCase();
-      if (lower.endsWith('export.xml') && !lower.endsWith('export_cda.xml')) {
+      // 兼容英文版 export.xml 与中文版 iOS 导出的 导出.xml，排除临床文档 export_cda.xml
+      const isMainXml =
+        lower.endsWith('.xml') &&
+        !lower.includes('cda') &&
+        (lower.endsWith('export.xml') || lower.endsWith('导出.xml') || !lower.includes('/electrocardiograms/'));
+      if (isMainXml && !foundXml) {
         foundXml = true;
         stream.ondata = (err, data, final) => {
           if (err) throw err;

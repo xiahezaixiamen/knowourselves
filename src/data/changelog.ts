@@ -4,9 +4,17 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.3.1';
+export const APP_VERSION = '0.3.2';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.3.2',
+    date: '2026-12-07',
+    items: [
+      '修复中文版 iOS 导出健康压缩包内文件名为「导出.xml」导致提示找不到 XML 的问题',
+      '健康导入弹窗同时提供「一键拉起快捷指令」与「选择 export.zip 压缩包」双入口'
+    ]
+  },
   {
     version: '0.3.1',
     date: '2026-12-07',
