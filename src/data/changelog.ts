@@ -4,9 +4,17 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.4.4';
+export const APP_VERSION = '0.4.5';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.4.5',
+    date: '2026-12-07',
+    items: [
+      '修复无法单独点击外围突触的问题：画布优先判定外围突触小圆点命中，并为其增加高亮选中环',
+      '新增「单条突触独立详情视图」：点击任意外围突触时直接单独展示该条来源内容，并支持一键切换回所属大节点'
+    ]
+  },
   {
     version: '0.4.4',
     date: '2026-12-07',

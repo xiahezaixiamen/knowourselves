@@ -12,7 +12,9 @@ interface Props {
   links: CoreLink[];
   activeScene: SceneId;
   selectedId: string;
+  selectedSourceId?: string | null;
   onSelectNode: (id: string) => void;
+  onSelectSource?: (nodeId: string, sourceId: string) => void;
   onZoomChange?: (percent: number) => void;
 }
 
@@ -53,7 +55,7 @@ const MIN_SCALE = 0.45;
 const MAX_SCALE = 2.6;
 
 export const NeuralCanvas = forwardRef<NeuralCanvasHandle, Props>(function NeuralCanvas(
-  { nodes, links, activeScene, selectedId, onSelectNode, onZoomChange },
+  { nodes, links, activeScene, selectedId, selectedSourceId = null, onSelectNode, onSelectSource, onZoomChange },
   ref
 ) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -61,7 +63,9 @@ export const NeuralCanvas = forwardRef<NeuralCanvasHandle, Props>(function Neura
   const stateRef = useRef({
     activeScene,
     selectedId,
+    selectedSourceId,
     onSelectNode,
+    onSelectSource,
     onZoomChange,
     coreNodes: [] as SimCoreNode[],
     sourceNodes: [] as SimSourceNode[],
@@ -79,7 +83,9 @@ export const NeuralCanvas = forwardRef<NeuralCanvasHandle, Props>(function Neura
 
   stateRef.current.activeScene = activeScene;
   stateRef.current.selectedId = selectedId;
+  stateRef.current.selectedSourceId = selectedSourceId;
   stateRef.current.onSelectNode = onSelectNode;
+  stateRef.current.onSelectSource = onSelectSource;
   stateRef.current.onZoomChange = onZoomChange;
 
   const clampScale = (v: number) => Math.max(MIN_SCALE, Math.min(MAX_SCALE, v));
@@ -334,28 +340,38 @@ export const NeuralCanvas = forwardRef<NeuralCanvasHandle, Props>(function Neura
         }
       });
 
-      // 4. 外围来源神经元
+      // 4. 外围来源神经元（突触）
       s.sourceNodes.forEach((sn) => {
         const p = s.coreNodes.find((c) => c.id === sn.parentId);
         if (!p) return;
         const active = isActive(p);
         const isSel = p.id === s.selectedId;
+        const isSourceSel = sn.id === s.selectedSourceId;
+
+        if (isSourceSel && active) {
+          ctx.beginPath();
+          ctx.arc(sn.x, sn.y, 11, 0, Math.PI * 2);
+          ctx.strokeStyle = sn.color;
+          ctx.lineWidth = 1.6;
+          ctx.globalAlpha = 0.85;
+          ctx.stroke();
+        }
 
         ctx.beginPath();
-        ctx.arc(sn.x, sn.y, isSel ? 5.5 : 4, 0, Math.PI * 2);
-        ctx.fillStyle = '#090d16';
+        ctx.arc(sn.x, sn.y, isSourceSel ? 6.5 : isSel ? 5.5 : 4.2, 0, Math.PI * 2);
+        ctx.fillStyle = isSourceSel ? sn.color : '#090d16';
         ctx.globalAlpha = active ? 1 : 0.2;
         ctx.fill();
         ctx.strokeStyle = sn.color;
-        ctx.lineWidth = isSel ? 2 : 1.3;
+        ctx.lineWidth = isSourceSel ? 2.2 : isSel ? 2 : 1.3;
         ctx.stroke();
 
-        if (isSel && active) {
-          ctx.font = '12px system-ui, sans-serif';
-          ctx.fillStyle = '#94a3b8';
+        if ((isSel || isSourceSel) && active) {
+          ctx.font = `${isSourceSel ? '600 12px' : '12px'} system-ui, sans-serif`;
+          ctx.fillStyle = isSourceSel ? '#f8fafc' : '#94a3b8';
           ctx.globalAlpha = 0.95;
           ctx.textAlign = 'center';
-          ctx.fillText(sn.type, sn.x, sn.y - 10);
+          ctx.fillText(sn.type, sn.x, sn.y - 12);
         }
       });
 
@@ -405,12 +421,23 @@ export const NeuralCanvas = forwardRef<NeuralCanvasHandle, Props>(function Neura
     };
 
     const getHitNode = (wx: number, wy: number): SimCoreNode | SimSourceNode | null => {
-      const hitPad = 18 / Math.max(0.7, s.cam.scale);
-      for (const n of s.coreNodes) {
-        if (Math.hypot(wx - n.x, wy - n.y) <= n.r + hitPad) return n;
-      }
+      const scale = Math.max(0.7, s.cam.scale);
+      // 优先检测外围突触小圆点，防止被附近大节点的热区抢占
+      const sourcePad = 14 / scale;
+      let bestSource: SimSourceNode | null = null;
+      let bestSourceDist = Infinity;
       for (const sn of s.sourceNodes) {
-        if (Math.hypot(wx - sn.x, wy - sn.y) <= sn.r + hitPad * 0.75) return sn;
+        const d = Math.hypot(wx - sn.x, wy - sn.y);
+        if (d <= sn.r + sourcePad && d < bestSourceDist) {
+          bestSource = sn;
+          bestSourceDist = d;
+        }
+      }
+      if (bestSource) return bestSource;
+
+      const corePad = 14 / scale;
+      for (const n of s.coreNodes) {
+        if (Math.hypot(wx - n.x, wy - n.y) <= n.r + corePad) return n;
       }
       return null;
     };
@@ -444,6 +471,8 @@ export const NeuralCanvas = forwardRef<NeuralCanvasHandle, Props>(function Neura
         if (hit.isCore) {
           s.draggingNode = hit;
           s.onSelectNode(hit.id);
+        } else if (s.onSelectSource) {
+          s.onSelectSource(hit.parentId, hit.id);
         } else {
           s.onSelectNode(hit.parentId);
         }

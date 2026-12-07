@@ -39,6 +39,7 @@ export default function App() {
   const [links, setLinks] = useState<CoreLink[]>([]);
   const [activeScene, setActiveScene] = useState<SceneId>('all');
   const [selectedId, setSelectedId] = useState<string>('project');
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(() => window.innerWidth >= 640);
   const [compileOpen, setCompileOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -67,6 +68,13 @@ export default function App() {
 
   const handleSelectNode = (id: string) => {
     setSelectedId(id);
+    setSelectedSourceId(null);
+    setDrawerOpen(true);
+  };
+
+  const handleSelectSource = (nodeId: string, sourceId: string) => {
+    setSelectedId(nodeId);
+    setSelectedSourceId(sourceId);
     setDrawerOpen(true);
   };
 
@@ -183,7 +191,9 @@ export default function App() {
         links={links}
         activeScene={activeScene}
         selectedId={selectedId}
+        selectedSourceId={selectedSourceId}
         onSelectNode={handleSelectNode}
+        onSelectSource={handleSelectSource}
         onZoomChange={setZoomPercent}
       />
 
@@ -220,8 +230,13 @@ export default function App() {
       {selectedNode && (
         <DetailDrawer
           node={selectedNode}
+          focusedSourceId={selectedSourceId}
           open={drawerOpen}
-          onClose={() => setDrawerOpen(false)}
+          onClose={() => {
+            setDrawerOpen(false);
+            setSelectedSourceId(null);
+          }}
+          onClearFocusedSource={() => setSelectedSourceId(null)}
           onUpdateNode={handleUpdateNode}
         />
       )}
