@@ -1,9 +1,6 @@
 import { useRef, useState } from 'react';
 import {
   Activity,
-  ChevronDown,
-  ChevronUp,
-  ClipboardPaste,
   FileArchive,
   HeartPulse,
   RefreshCw,
@@ -15,8 +12,6 @@ import type { HealthRawSnapshot } from '../types';
 import {
   analyzeHealthSnapshot,
   parseHealthExportFile,
-  parseHealthInput,
-  SAMPLE_HEALTH_TEXT,
   type ExportParseProgress,
   type HealthDigest
 } from '../utils/healthSync';
@@ -36,7 +31,6 @@ export function HealthSyncModal({
   onApplyDigest,
   onDeleteSnapshot
 }: Props) {
-  const [rawText, setRawText] = useState('');
   const [fileResult, setFileResult] = useState<{
     digest: HealthDigest;
     snapshot?: HealthRawSnapshot;
@@ -44,16 +38,13 @@ export function HealthSyncModal({
   const [parsing, setParsing] = useState(false);
   const [progress, setProgress] = useState<ExportParseProgress | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [clipboardTip, setClipboardTip] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteSnap, setConfirmDeleteSnap] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!open) return null;
 
-  const textDigest = rawText.trim() ? parseHealthInput(rawText) : null;
-  const activeDigest = fileResult?.digest || textDigest;
+  const activeDigest = fileResult?.digest ?? null;
 
   const handleSelectExportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -84,31 +75,11 @@ export function HealthSyncModal({
     setFileResult({ digest, snapshot: savedSnapshot });
   };
 
-  const handleReadClipboard = async () => {
-    setClipboardTip(null);
-    setFileResult(null);
-    try {
-      if (!navigator.clipboard?.readText) {
-        setClipboardTip('当前浏览器不支持直接读取剪贴板，请长按下方输入框粘贴。');
-        return;
-      }
-      const text = await navigator.clipboard.readText();
-      if (!text.trim()) {
-        setClipboardTip('剪贴板为空，请先复制数据后重试。');
-        return;
-      }
-      setRawText(text);
-    } catch {
-      setClipboardTip('浏览器拦截了剪贴板读取，请长按下方输入框手动粘贴。');
-    }
-  };
-
   const handleConfirmApply = async () => {
     if (!activeDigest || saving) return;
     setSaving(true);
     try {
       await onApplyDigest(activeDigest, fileResult?.snapshot);
-      setRawText('');
       setFileResult(null);
       setProgress(null);
       onClose();
@@ -295,56 +266,6 @@ export function HealthSyncModal({
               )}
             </div>
           )}
-
-          {/* 折叠高级选项：文本粘贴兜底 */}
-          <div className="border-t border-slate-800/80 pt-2">
-            <button
-              onClick={() => setAdvancedOpen((v) => !v)}
-              className="w-full flex items-center justify-between text-[11px] text-slate-400 hover:text-slate-200 py-1 cursor-pointer"
-            >
-              <span>手动文本粘贴 / 示例体验</span>
-              {advancedOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-
-            {advancedOpen && (
-              <div className="mt-2 space-y-2">
-                <div className="flex items-center justify-end gap-2">
-                  <button
-                    onClick={() => {
-                      setFileResult(null);
-                      setRawText(SAMPLE_HEALTH_TEXT);
-                    }}
-                    className="text-[11px] text-slate-400 hover:text-sky-300 cursor-pointer"
-                  >
-                    填入示例体验
-                  </button>
-                  <button
-                    onClick={handleReadClipboard}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 font-medium active:scale-95 transition cursor-pointer"
-                  >
-                    <ClipboardPaste className="w-3.5 h-3.5" /> 读取剪贴板
-                  </button>
-                </div>
-
-                {clipboardTip && (
-                  <div className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5">
-                    {clipboardTip}
-                  </div>
-                )}
-
-                <textarea
-                  rows={3}
-                  value={rawText}
-                  onChange={(e) => {
-                    setFileResult(null);
-                    setRawText(e.target.value);
-                  }}
-                  placeholder="粘贴 JSON 或健康文本..."
-                  className="w-full rounded-xl bg-slate-900/90 border border-slate-700/80 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-rose-400 font-mono"
-                />
-              </div>
-            )}
-          </div>
         </div>
 
         {/* 底部操作 */}

@@ -4,9 +4,16 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.4.1';
+export const APP_VERSION = '0.4.2';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.4.2',
+    date: '2026-12-07',
+    items: [
+      '移除健康导入弹窗底部的手动文本粘贴与示例体验区域，界面更聚焦纯粹'
+    ]
+  },
   {
     version: '0.4.1',
     date: '2026-12-07',
