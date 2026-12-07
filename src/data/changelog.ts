@@ -4,9 +4,17 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const APP_VERSION = '0.4.7';
+export const APP_VERSION = '0.4.8';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.4.8',
+    date: '2026-12-07',
+    items: [
+      '健康数据分散为多条独立突触：按维度自动拆分为「基础档案」「日常活动」「体能锻炼」「睡眠节律」「静息心率」5 个独立外围突触小圆点，点击任意小圆点即可单独查看',
+      '优化多突触扇形交错排布算法，5~6 个外围突触错落舒展、减少标签重叠'
+    ]
+  },
   {
     version: '0.4.7',
     date: '2026-12-07',

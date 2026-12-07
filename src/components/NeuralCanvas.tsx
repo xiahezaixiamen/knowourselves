@@ -169,9 +169,10 @@ export const NeuralCanvas = forwardRef<NeuralCanvasHandle, Props>(function Neura
       const outward = Math.atan2(cn.baseY - cy, cn.baseX - cx);
       const count = cn.sources.length;
       cn.sources.forEach((src, si) => {
-        const spread = count === 1 ? 0 : (si - (count - 1) / 2) * 0.75;
+        const step = count <= 1 ? 0 : Math.min(0.68, (Math.PI * 1.45) / (count - 1));
+        const spread = count <= 1 ? 0 : (si - (count - 1) / 2) * step;
         const angle = outward + spread;
-        const dist = isMobile ? 54 + (si % 2) * 14 : 74 + (si % 2) * 20;
+        const dist = isMobile ? 54 + (si % 2) * 20 : 74 + (si % 2) * 24;
         sources.push({
           id: `${cn.id}__${src.id}`,
           type: src.type,

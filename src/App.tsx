@@ -92,18 +92,10 @@ export default function App() {
     const target = nodes.find((n) => n.id === 'lifestyle') || nodes[0];
     if (!target) return;
 
-    const today = new Date().toISOString().slice(0, 10);
-    const sourceId = `health-sync-${today}`;
-    const nextSource = {
-      id: sourceId,
-      type: 'Apple 健康',
-      title: `iPhone 健康近 ${digest.periodDays} 天同步`,
-      time: today,
-      raw: digest.rawReport
-    };
-
-    // 同一天同步自动覆盖同一条来源，避免重复堆积
-    const filteredSources = target.sources.filter((s) => s.id !== sourceId);
+    // 替换掉旧的健康突触（兼容老版单条 health-sync-* 与新版拆分 health-synapse-*），保留其他非健康来源
+    const nonHealthSources = target.sources.filter(
+      (s) => !s.id.startsWith('health-sync-') && !s.id.startsWith('health-synapse-')
+    );
     const baseSummary = target.summary.replace(/\n*iPhone 健康（近 \d+ 天）：.*$/s, '').trim();
     const nextSummary = baseSummary ? `${baseSummary}\n\n${digest.summaryLine}` : digest.summaryLine;
     const nextTags = target.tags.includes('Apple 健康') ? target.tags : [...target.tags, 'Apple 健康'];
@@ -112,7 +104,7 @@ export default function App() {
       ...target,
       summary: nextSummary,
       tags: nextTags,
-      sources: [nextSource, ...filteredSources]
+      sources: [...digest.synapses, ...nonHealthSources]
     };
 
     await handleUpdateNode(updated);

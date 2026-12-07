@@ -1,4 +1,4 @@
-import type { HealthProfile, HealthRawSnapshot } from '../types';
+import type { HealthProfile, HealthRawSnapshot, RawSource } from '../types';
 
 export interface HealthMetricStat {
   avg?: number;
@@ -22,6 +22,7 @@ export interface HealthDigest {
   workoutCount?: number;
   workoutMinutes?: number;
   insights?: string[];
+  synapses: RawSource[];
   summaryLine: string;
   rawReport: string;
 }
@@ -69,15 +70,19 @@ function buildDigest(partial: {
   bodyFatPct?: HealthMetricStat;
   workoutCount?: number;
   workoutMinutes?: number;
+  workoutInsights?: string[];
+  activityInsights?: string[];
   insights?: string[];
 }): HealthDigest {
   const now = new Date();
-  const syncedAt = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
+  const today = now.toISOString().slice(0, 10);
+  const syncedAt = `${today} ${now.toTimeString().slice(0, 5)}`;
 
   const parts: string[] = [];
   const reportLines: string[] = [
     `[iPhone 健康近 ${partial.periodDays} 天基线 · 同步于 ${syncedAt}]`
   ];
+  const synapses: RawSource[] = [];
 
   const profileBits: string[] = [];
   if (partial.profile?.sex) profileBits.push(partial.profile.sex);
@@ -89,43 +94,101 @@ function buildDigest(partial: {
   if (profileBits.length > 0) {
     parts.push(profileBits.join(' / '));
     reportLines.push(`• 基础档案：${profileBits.join(' · ')}`);
+    const profileRaw: string[] = [`基础身体档案：${profileBits.join(' · ')}`];
+    if (partial.weightKg && partial.weightKg.count > 1) {
+      profileRaw.push(
+        `近 ${partial.periodDays} 天体重均值 ${partial.weightKg.avg} kg（区间 ${partial.weightKg.min}~${partial.weightKg.max} kg，共 ${partial.weightKg.count} 条记录）`
+      );
+    }
+    if (partial.bodyFatPct && partial.bodyFatPct.count > 1) {
+      profileRaw.push(
+        `近 ${partial.periodDays} 天体脂均值 ${partial.bodyFatPct.avg}%（区间 ${partial.bodyFatPct.min}~${partial.bodyFatPct.max}%）`
+      );
+    }
+    synapses.push({
+      id: 'health-synapse-profile',
+      type: '基础档案',
+      title: '身高体重与基础体征',
+      time: today,
+      raw: profileRaw.join('\n')
+    });
   }
 
+  const activityLines: string[] = [];
   if (partial.steps) {
     const s = partial.steps;
     parts.push(`日均步数 ${Math.round(s.avg ?? 0)}`);
-    reportLines.push(
-      `• 步数：日均 ${Math.round(s.avg ?? 0)} 步（区间 ${Math.round(s.min ?? 0)}~${Math.round(s.max ?? 0)}，共 ${s.count} 天）`
-    );
+    const line = `日均步数：${Math.round(s.avg ?? 0)} 步（区间 ${Math.round(s.min ?? 0)}~${Math.round(s.max ?? 0)}，共 ${s.count} 天）`;
+    reportLines.push(`• ${line}`);
+    activityLines.push(line);
   }
   if (partial.activeKcal) {
     const k = partial.activeKcal;
     parts.push(`日均活动消耗 ${Math.round(k.avg ?? 0)} kcal`);
-    reportLines.push(
-      `• 活动消耗：日均 ${Math.round(k.avg ?? 0)} kcal（区间 ${Math.round(k.min ?? 0)}~${Math.round(k.max ?? 0)} kcal，共 ${k.count} 天）`
-    );
+    const line = `日均活动消耗：${Math.round(k.avg ?? 0)} kcal（区间 ${Math.round(k.min ?? 0)}~${Math.round(k.max ?? 0)} kcal，共 ${k.count} 天）`;
+    reportLines.push(`• ${line}`);
+    activityLines.push(line);
   }
-  if (partial.sleepHours) {
-    const sl = partial.sleepHours;
-    const lowConfidence = sl.count < 7 ? `（仅 ${sl.count} 天样本，参考性有限）` : '';
-    parts.push(`平均睡眠 ${sl.avg}h${lowConfidence}`);
-    reportLines.push(
-      `• 睡眠：平均 ${sl.avg} 小时/晚${lowConfidence}（区间 ${sl.min}~${sl.max}h，共 ${sl.count} 天）`
-    );
+  if (partial.activityInsights && partial.activityInsights.length > 0) {
+    partial.activityInsights.forEach((item) => activityLines.push(`• ${item}`));
   }
-  if (partial.restingHr) {
-    const hr = partial.restingHr;
-    parts.push(`静息心率 ${Math.round(hr.avg ?? 0)} bpm`);
-    reportLines.push(
-      `• 静息心率：均值 ${Math.round(hr.avg ?? 0)} bpm（最新 ${Math.round(hr.latest ?? 0)} bpm，区间 ${Math.round(hr.min ?? 0)}~${Math.round(hr.max ?? 0)}）`
-    );
+  if (activityLines.length > 0) {
+    synapses.push({
+      id: 'health-synapse-activity',
+      type: '日常活动',
+      title: `近 ${partial.periodDays} 天步数与消耗`,
+      time: today,
+      raw: activityLines.join('\n')
+    });
   }
+
   if ((partial.workoutCount ?? 0) > 0 || (partial.workoutMinutes ?? 0) > 0) {
     const wc = partial.workoutCount ?? 0;
     const wm = Math.round(partial.workoutMinutes ?? 0);
     const perWeek = round1(wc / (partial.periodDays / 7));
     parts.push(`锻炼 ${wc} 次/${wm} 分钟（约 ${perWeek} 次/周）`);
     reportLines.push(`• 体能锻炼：共 ${wc} 次，累计 ${wm} 分钟（约 ${perWeek} 次/周）`);
+
+    const wkLines = [`近 ${partial.periodDays} 天累计锻炼 ${wc} 次，总时长 ${wm} 分钟（约 ${perWeek} 次/周）`];
+    if (partial.workoutInsights && partial.workoutInsights.length > 0) {
+      partial.workoutInsights.forEach((item) => wkLines.push(`• ${item}`));
+    }
+    synapses.push({
+      id: 'health-synapse-workout',
+      type: '体能锻炼',
+      title: `近 ${partial.periodDays} 天运动画像`,
+      time: today,
+      raw: wkLines.join('\n')
+    });
+  }
+
+  if (partial.sleepHours) {
+    const sl = partial.sleepHours;
+    const lowConfidence = sl.count < 7 ? `（仅 ${sl.count} 天样本，参考性有限）` : '';
+    parts.push(`平均睡眠 ${sl.avg}h${lowConfidence}`);
+    const line = `平均睡眠 ${sl.avg} 小时/晚${lowConfidence}（区间 ${sl.min}~${sl.max}h，共 ${sl.count} 天）`;
+    reportLines.push(`• 睡眠：${line}`);
+    synapses.push({
+      id: 'health-synapse-sleep',
+      type: '睡眠节律',
+      title: `近 ${partial.periodDays} 天睡眠统计`,
+      time: today,
+      raw: line
+    });
+  }
+
+  if (partial.restingHr) {
+    const hr = partial.restingHr;
+    parts.push(`静息心率 ${Math.round(hr.avg ?? 0)} bpm`);
+    const line = `静息心率均值 ${Math.round(hr.avg ?? 0)} bpm（最新 ${Math.round(hr.latest ?? 0)} bpm，区间 ${Math.round(hr.min ?? 0)}~${Math.round(hr.max ?? 0)}，共 ${hr.count} 天）`;
+    reportLines.push(`• 静息心率：${line}`);
+    synapses.push({
+      id: 'health-synapse-hr',
+      type: '静息心率',
+      title: `近 ${partial.periodDays} 天心率基线`,
+      time: today,
+      raw: line
+    });
   }
 
   if (partial.insights && partial.insights.length > 0) {
@@ -146,6 +209,7 @@ function buildDigest(partial: {
   return {
     ...partial,
     syncedAt,
+    synapses,
     summaryLine,
     rawReport: reportLines.join('\n')
   };
@@ -181,7 +245,7 @@ export function analyzeHealthSnapshot(snapshot: HealthRawSnapshot): HealthDigest
   const workoutCount = snapshot.workouts.length;
   const workoutMinutes = snapshot.workouts.reduce((sum, w) => sum + w.minutes, 0);
 
-  const insights: string[] = [];
+  const workoutInsights: string[] = [];
   if (workoutCount > 0) {
     const workoutTypes = new Map<string, number>();
     const workoutBuckets = new Map<string, number>();
@@ -196,14 +260,19 @@ export function analyzeHealthSnapshot(snapshot: HealthRawSnapshot): HealthDigest
       .slice(0, 3)
       .map(([name, cnt]) => `${name} ${cnt}次(${Math.round((cnt / workoutCount) * 100)}%)`);
     if (topTypes.length > 0) {
-      insights.push(`运动构成以 ${topTypes.join('、')} 为主，单次均长 ${Math.round(workoutMinutes / workoutCount)} 分钟`);
+      workoutInsights.push(
+        `运动构成以 ${topTypes.join('、')} 为主，单次均长 ${Math.round(workoutMinutes / workoutCount)} 分钟`
+      );
     }
     const topBucket = Array.from(workoutBuckets.entries()).sort((a, b) => b[1] - a[1])[0];
     if (topBucket) {
-      insights.push(`偏好${topBucket[0]}锻炼（占 ${Math.round((topBucket[1] / workoutCount) * 100)}%）`);
+      workoutInsights.push(
+        `偏好${topBucket[0]}锻炼（占 ${Math.round((topBucket[1] / workoutCount) * 100)}%）`
+      );
     }
   }
 
+  const activityInsights: string[] = [];
   const stepEntries = Object.entries(snapshot.dailySteps);
   if (stepEntries.length >= 14) {
     let recentSum = 0;
@@ -238,7 +307,7 @@ export function analyzeHealthSnapshot(snapshot: HealthRawSnapshot): HealthDigest
       const pAvg = prevSum / prevCnt;
       const pct = Math.round(((rAvg - pAvg) / Math.max(1, pAvg)) * 100);
       if (Math.abs(pct) >= 10) {
-        insights.push(`近 14 天日均步数较前期${pct > 0 ? '提升' : '下降'} ${Math.abs(pct)}%`);
+        activityInsights.push(`近 14 天日均步数较前期${pct > 0 ? '提升' : '下降'} ${Math.abs(pct)}%`);
       }
     }
 
@@ -247,7 +316,7 @@ export function analyzeHealthSnapshot(snapshot: HealthRawSnapshot): HealthDigest
       const weAvg = Math.round(weSum / weCnt);
       const diffPct = Math.round(((weAvg - wdAvg) / Math.max(1, wdAvg)) * 100);
       if (Math.abs(diffPct) >= 15) {
-        insights.push(
+        activityInsights.push(
           diffPct > 0
             ? `周末活动量(${weAvg}步)明显高于工作日(${wdAvg}步)`
             : `工作日活动量(${wdAvg}步)高于周末(${weAvg}步)`
@@ -255,6 +324,8 @@ export function analyzeHealthSnapshot(snapshot: HealthRawSnapshot): HealthDigest
       }
     }
   }
+
+  const insights = [...workoutInsights, ...activityInsights];
 
   return buildDigest({
     periodDays,
@@ -267,6 +338,8 @@ export function analyzeHealthSnapshot(snapshot: HealthRawSnapshot): HealthDigest
     bodyFatPct,
     workoutCount: workoutCount || undefined,
     workoutMinutes: workoutMinutes || undefined,
+    workoutInsights: workoutInsights.length > 0 ? workoutInsights : undefined,
+    activityInsights: activityInsights.length > 0 ? activityInsights : undefined,
     insights: insights.length > 0 ? insights : undefined
   });
 }
